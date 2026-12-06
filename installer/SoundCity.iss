@@ -52,4 +52,12 @@ Name: "{autodesktop}\SoundCity"; Filename: "{app}\SoundCity.exe"; WorkingDir: "{
 [Run]
 Filename: "{app}\SoundCity.exe"; Description: "Open SoundCity"; Flags: nowait postinstall skipifsilent
 
-; User profiles and APO configuration are outside {app} and intentionally survive uninstall.
+[UninstallRun]
+Filename: "{app}\SoundCity.AirPodsService.exe"; Parameters: "--uninstall"; Verb: "runas"; Flags: runhidden shellexec waituntilterminated; Check: IsAirPodsServiceInstalled; RunOnceId: "RestoreBluetoothBridge"
+
+[Code]
+// User profiles and APO configuration are outside {app} and intentionally survive uninstall.
+function IsAirPodsServiceInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\SoundCityAirPodsService');
+end;

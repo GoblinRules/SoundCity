@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
 
@@ -79,13 +80,33 @@ public sealed class BluetoothDiscovery(DeviceProfileMappings? mappings = null)
         return results.DistinctBy(d => d.BluetoothAddress).OrderByDescending(d => d.Connected).ThenBy(d => d.Name).ToArray();
     }
 
+    /// <summary>Reads verified Apple Bluetooth Device ID (VID/PID) metadata recorded by Windows during pairing.</summary>
+    public static DeviceProfile? ReadHardwareProfile(ulong bluetoothAddress)
+    {
+        if (bluetoothAddress is 0 or > 0xFFFFFFFFFFFF) return null;
+        try
+        {
+            var keyName = bluetoothAddress.ToString("x12", System.Globalization.CultureInfo.InvariantCulture);
+            using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\{keyName}");
+            if (key?.GetValue("VID") is not object rawVid || key.GetValue("PID") is not object rawPid) return null;
+            var vid = Convert.ToUInt16(rawVid);
+            var pid = Convert.ToUInt16(rawPid);
+            return AirPodsProtocol.IsAppleVendorId(vid) ? AirPodsProtocol.ProfileForProductId(pid) : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
     public async Task<IReadOnlyList<Headphone>> FindAsync(CancellationToken cancellationToken = default)
     {
         var results = new List<Headphone>();
         var saved = mappings?.Read() ?? new Dictionary<string, string>();
         foreach (var info in await FindPairedAsync(cancellationToken))
         {
-            var profile = DeviceProfileMappings.Resolve(info.Name, info.BluetoothAddress, saved);
+            var hardware = ReadHardwareProfile(info.BluetoothAddress);
+            var profile = DeviceProfileMappings.Resolve(info.Name, info.BluetoothAddress, saved, hardware);
             if (profile is null) continue;
             using var device = await BluetoothDevice.FromBluetoothAddressAsync(info.BluetoothAddress).AsTask(cancellationToken);
             if (device is null) continue;

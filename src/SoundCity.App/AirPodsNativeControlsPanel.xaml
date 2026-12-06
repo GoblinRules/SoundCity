@@ -1,0 +1,184 @@
+<UserControl x:Class="SoundCity.App.AirPodsNativeControlsPanel"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Margin="0,0,0,13"
+ AutomationProperties.AutomationId="AirPodsNativeControlsPanel"
+ AutomationProperties.Name="Native Apple AirPods AAP hardware controls">
+ <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="11" Padding="21">
+  <StackPanel>
+   <!-- Header -->
+   <DockPanel LastChildFill="True">
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="14,0,0,0">
+     <Border x:Name="BridgeBadgeBorder" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="10,5" VerticalAlignment="Center">
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+       <Ellipse x:Name="BridgeBadgeDot" Width="6" Height="6" Fill="{DynamicResource Subtle}" Margin="0,0,7,0" VerticalAlignment="Center"/>
+       <TextBlock x:Name="BridgeBadgeText" Text="NOT ENABLED" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
+                  AutomationProperties.AutomationId="AirPodsBridgeBadge"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+    <StackPanel>
+     <TextBlock Text="NATIVE APPLE ACCESSORY PROTOCOL (AAP)" Style="{DynamicResource Eyebrow}" Foreground="{DynamicResource Accent}"/>
+     <TextBlock Text="Noise control &amp; AirPods hardware" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,6,0,5"/>
+     <TextBlock x:Name="BridgeStatusText" Text="Unlock ANC, Transparency, Adaptive Audio, Conversation Awareness, exact 1% battery, stem settings, and Pro 3 heart rate — with Secure Boot on and no Test Mode."
+                Foreground="{DynamicResource Muted}" FontSize="12" LineHeight="19"
+                AutomationProperties.AutomationId="AirPodsBridgeStatusText"/>
+    </StackPanel>
+   </DockPanel>
+
+   <!-- Bridge setup / management actions -->
+   <WrapPanel Margin="0,16,0,0">
+    <Button x:Name="EnableBridgeButton" Content="Enable Native AirPods Controls" Style="{DynamicResource Primary}" Margin="0,0,10,0"
+            Click="EnableBridgeClick" AutomationProperties.AutomationId="AirPodsEnableBridgeButton"/>
+    <Button x:Name="RetryBridgeButton" Content="Retry Bluetooth bridge" Style="{DynamicResource Primary}" Margin="0,0,10,0" Visibility="Collapsed"
+            Click="RetryBridgeClick" AutomationProperties.AutomationId="AirPodsRetryBridgeButton"/>
+    <Button x:Name="DisableBridgeButton" Content="Disable &amp; restore Windows Bluetooth" Style="{DynamicResource Ghost}" Visibility="Collapsed"
+            Click="DisableBridgeClick" AutomationProperties.AutomationId="AirPodsDisableBridgeButton"/>
+   </WrapPanel>
+
+   <!-- Pre-enable transparency notice -->
+   <Border x:Name="SetupNoticeBox" Background="{DynamicResource Input}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="15,12" Margin="0,14,0,0">
+    <TextBlock Foreground="{DynamicResource Subtle}" FontSize="11" LineHeight="18"
+               Text="How it works: SoundCity installs Microsoft-signed usbip-win2 (BSD-2-Clause) and runs its local Bluetooth bridge via Windows' built-in WinUSB driver so your AirPods keep working normally while opening Apple's L2CAP AAP channel. No Test Mode, no Secure Boot changes, 3-strike automatic rollback, and one-click restore anytime."/>
+   </Border>
+
+   <!-- Active AAP hardware controls -->
+   <StackPanel x:Name="LiveControlsSection" Visibility="Collapsed" Margin="0,18,0,0">
+    <!-- Noise control mode selector -->
+    <Border x:Name="NoiseControlGroup" Background="{DynamicResource Input}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="16,14" Margin="0,0,0,10">
+     <StackPanel>
+      <DockPanel Margin="0,0,0,11">
+       <TextBlock x:Name="ActiveModeLabel" DockPanel.Dock="Right" Text="Waiting for report…" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"
+                  AutomationProperties.AutomationId="AirPodsActiveListeningMode"/>
+       <TextBlock Text="NOISE CONTROL" Style="{DynamicResource Eyebrow}" VerticalAlignment="Center"/>
+      </DockPanel>
+      <UniformGrid Columns="4" Margin="0,0,0,12">
+       <Button x:Name="ModeOffButton" Content="Off" Margin="0,0,6,0" MinHeight="38" Click="ModeButtonClick" Tag="1" AutomationProperties.AutomationId="AirPodsModeOff"/>
+       <Button x:Name="ModeTransparencyButton" Content="Transparency" Margin="3,0,3,0" MinHeight="38" Click="ModeButtonClick" Tag="3" AutomationProperties.AutomationId="AirPodsModeTransparency"/>
+       <Button x:Name="ModeAdaptiveButton" Content="Adaptive" Margin="3,0,3,0" MinHeight="38" Click="ModeButtonClick" Tag="4" AutomationProperties.AutomationId="AirPodsModeAdaptive"/>
+       <Button x:Name="ModeAncButton" Content="Noise Cancelling" Margin="6,0,0,0" MinHeight="38" Click="ModeButtonClick" Tag="2" AutomationProperties.AutomationId="AirPodsModeAnc"/>
+      </UniformGrid>
+      <CheckBox x:Name="OneBudAncCheck" Content="Noise cancellation with one AirPod" Margin="0,0,0,9"
+                Checked="OneBudAncChanged" Unchecked="OneBudAncChanged" AutomationProperties.AutomationId="AirPodsOneBudAncToggle"/>
+      <CheckBox x:Name="AllowOffCheck" Content="Allow 'Off' in listening modes"
+                Checked="AllowOffChanged" Unchecked="AllowOffChanged" AutomationProperties.AutomationId="AirPodsAllowOffToggle"/>
+     </StackPanel>
+    </Border>
+
+    <!-- Smart Apple audio (Pro 2 & Pro 3) -->
+    <Border x:Name="SmartAudioGroup" Background="{DynamicResource Input}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="16,14" Margin="0,0,0,10">
+     <StackPanel>
+      <DockPanel Margin="0,0,0,10">
+       <Border x:Name="SpeakingPill" DockPanel.Dock="Right" Visibility="Collapsed" Background="{DynamicResource AccentSoft}" BorderBrush="#66432D" BorderThickness="1" CornerRadius="9" Padding="8,2">
+        <TextBlock Text="SPEAKING DETECTED" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+       </Border>
+       <TextBlock Text="ADAPTIVE &amp; SMART AUDIO" Style="{DynamicResource Eyebrow}" VerticalAlignment="Center"/>
+      </DockPanel>
+      <CheckBox x:Name="ConversationAwarenessCheck" Content="Conversation Awareness (lowers audio when you speak)" Margin="0,0,0,10"
+                Checked="ConversationAwarenessChanged" Unchecked="ConversationAwarenessChanged" AutomationProperties.AutomationId="AirPodsConversationAwarenessToggle"/>
+      <CheckBox x:Name="PersonalizedVolumeCheck" Content="Personalized Volume (adapts volume to your environment)"
+                Checked="PersonalizedVolumeChanged" Unchecked="PersonalizedVolumeChanged" AutomationProperties.AutomationId="AirPodsPersonalizedVolumeToggle"/>
+     </StackPanel>
+    </Border>
+
+    <!-- AirPods Pro 3 Heart Rate -->
+    <Border x:Name="HeartRateGroup" Background="{DynamicResource Input}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="16,14" Margin="0,0,0,10" Visibility="Collapsed">
+     <DockPanel LastChildFill="True">
+      <Button x:Name="HeartRateToggleButton" DockPanel.Dock="Right" Content="Start reading" MinWidth="118" VerticalAlignment="Center"
+              Click="HeartRateToggleClick" AutomationProperties.AutomationId="AirPodsHeartRateButton"/>
+      <StackPanel VerticalAlignment="Center">
+       <TextBlock Text="HEART RATE SENSOR · AIRPODS PRO 3" Style="{DynamicResource Eyebrow}" Foreground="{DynamicResource Accent}"/>
+       <StackPanel Orientation="Horizontal" Margin="0,6,0,2">
+        <TextBlock x:Name="HeartRateValueText" Text="Off" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Bottom"
+                   AutomationProperties.AutomationId="AirPodsHeartRateValue"/>
+        <TextBlock x:Name="HeartRateUnitText" Text=" BPM" FontSize="12" Foreground="{DynamicResource Muted}" Margin="4,0,0,4" VerticalAlignment="Bottom" Visibility="Collapsed"/>
+       </StackPanel>
+       <TextBlock x:Name="HeartRateHintText" Text="Reads live optical pulse from AirPods Pro 3 while worn. Not a medical device." FontSize="11" Foreground="{DynamicResource Subtle}"/>
+      </StackPanel>
+     </DockPanel>
+    </Border>
+
+    <!-- Hearing Assistance (Pro 2 & Pro 3) -->
+    <Border x:Name="HearingGroup" Background="{DynamicResource Input}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="16,14" Margin="0,0,0,10" Visibility="Collapsed">
+     <StackPanel>
+      <TextBlock Text="HEARING ASSISTANCE" Style="{DynamicResource Eyebrow}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="HearingAidCheck" Content="Hearing Aid (uses audiogram configured on iPhone or iPad)" Margin="0,0,0,8"
+                Checked="HearingAidChanged" Unchecked="HearingAidChanged" AutomationProperties.AutomationId="AirPodsHearingAidToggle"/>
+      <CheckBox x:Name="MediaAssistMediaCheck" Content="Media Assist for music and video" Margin="0,0,0,8" Visibility="Collapsed"
+                Checked="MediaAssistChanged" Unchecked="MediaAssistChanged" AutomationProperties.AutomationId="AirPodsMediaAssistMediaToggle"/>
+      <CheckBox x:Name="MediaAssistCallsCheck" Content="Media Assist for calls" Visibility="Collapsed"
+                Checked="MediaAssistChanged" Unchecked="MediaAssistChanged" AutomationProperties.AutomationId="AirPodsMediaAssistCallsToggle"/>
+      <TextBlock x:Name="HearingHintText" Text="Set up Hearing Assistance on an iPhone or iPad first; SoundCity toggles your saved profile on or off." Foreground="{DynamicResource Subtle}" FontSize="11" Margin="0,6,0,0"/>
+     </StackPanel>
+    </Border>
+
+    <!-- Stem press, microphone side & tone volume -->
+    <Border x:Name="StemControlsGroup" Background="{DynamicResource Input}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="16,14">
+     <StackPanel>
+      <TextBlock Text="STEM CONTROLS, MICROPHONE &amp; CHIMES" Style="{DynamicResource Eyebrow}" Margin="0,0,0,12"/>
+      <Grid Margin="0,0,0,12">
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="*"/>
+       </Grid.ColumnDefinitions>
+       <StackPanel Grid.Column="0">
+        <TextBlock Text="Double-press speed" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
+        <ComboBox x:Name="PressSpeedPicker" SelectionChanged="PressSpeedChanged" AutomationProperties.AutomationId="AirPodsPressSpeedPicker">
+         <ComboBoxItem Content="Default" Tag="0"/>
+         <ComboBoxItem Content="Slower" Tag="1"/>
+         <ComboBoxItem Content="Slowest" Tag="2"/>
+        </ComboBox>
+       </StackPanel>
+       <StackPanel Grid.Column="2">
+        <TextBlock Text="Press-and-hold duration" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
+        <ComboBox x:Name="HoldDurationPicker" SelectionChanged="HoldDurationChanged" AutomationProperties.AutomationId="AirPodsHoldDurationPicker">
+         <ComboBoxItem Content="Default" Tag="0"/>
+         <ComboBoxItem Content="Shorter" Tag="1"/>
+         <ComboBoxItem Content="Shortest" Tag="2"/>
+        </ComboBox>
+       </StackPanel>
+       <StackPanel Grid.Column="4">
+        <TextBlock Text="Microphone side" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
+        <ComboBox x:Name="MicSidePicker" SelectionChanged="MicSideChanged" AutomationProperties.AutomationId="AirPodsMicSidePicker">
+         <ComboBoxItem Content="Automatic" Tag="0"/>
+         <ComboBoxItem Content="Always Left" Tag="2"/>
+         <ComboBoxItem Content="Always Right" Tag="1"/>
+        </ComboBox>
+       </StackPanel>
+      </Grid>
+
+      <TextBlock Text="Press-and-hold cycles through (keep at least 2 checked)" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+      <WrapPanel Margin="0,0,0,14">
+       <CheckBox x:Name="CycleOffCheck" Content="Off" Margin="0,0,18,6" Checked="StemCycleChanged" Unchecked="StemCycleChanged"/>
+       <CheckBox x:Name="CycleTransparencyCheck" Content="Transparency" Margin="0,0,18,6" Checked="StemCycleChanged" Unchecked="StemCycleChanged"/>
+       <CheckBox x:Name="CycleAdaptiveCheck" Content="Adaptive" Margin="0,0,18,6" Checked="StemCycleChanged" Unchecked="StemCycleChanged"/>
+       <CheckBox x:Name="CycleAncCheck" Content="Noise Cancelling" Margin="0,0,0,6" Checked="StemCycleChanged" Unchecked="StemCycleChanged"/>
+      </WrapPanel>
+
+      <DockPanel Margin="0,0,0,6">
+       <TextBlock x:Name="ToneVolumeValueText" DockPanel.Dock="Right" Text="50%" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+       <TextBlock Text="Chime &amp; tone volume" FontSize="11" Foreground="{DynamicResource Muted}"/>
+      </DockPanel>
+      <Grid>
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+       </Grid.ColumnDefinitions>
+       <Slider x:Name="ToneVolumeSlider" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
+               Style="{DynamicResource VolumeSlider}" Margin="0,0,14,0" VerticalAlignment="Center"
+               ValueChanged="ToneVolumeSliderChanged" AutomationProperties.AutomationId="AirPodsToneVolumeSlider"/>
+       <Button x:Name="ToneVolumeApplyButton" Grid.Column="1" Content="Apply" MinWidth="72" MinHeight="34" Padding="12,6"
+               Click="ToneVolumeApplyClick" AutomationProperties.AutomationId="AirPodsToneVolumeApply"/>
+      </Grid>
+     </StackPanel>
+    </Border>
+   </StackPanel>
+
+   <TextBlock x:Name="AapActionFeedbackText" Visibility="Collapsed" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"
+              AutomationProperties.AutomationId="AirPodsAapFeedbackText"/>
+  </StackPanel>
+ </Border>
+</UserControl>

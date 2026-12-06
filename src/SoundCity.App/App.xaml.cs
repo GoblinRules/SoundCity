@@ -45,8 +45,12 @@ public partial class App : Application
             }
             return;
         }
-        var window = new MainWindow(e.Args.Contains("--demo"), e.Args.Contains("--windows-eq"));
+        var startInTray = e.Args.Contains("--tray");
+        var window = new MainWindow(e.Args.Contains("--demo"), e.Args.Contains("--windows-eq"), startInTray: startInTray);
         MainWindow = window;
-        window.Show();
+        if (startInTray)
+            window.StartMinimizedToTray();
+        else
+            window.Show();
     }
 }

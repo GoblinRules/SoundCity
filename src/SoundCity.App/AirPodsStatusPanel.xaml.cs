@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -13,8 +14,9 @@ using SoundCity.Core;
 namespace SoundCity.App;
 
 /// <summary>
-/// Passive, read-only AirPods proximity battery status panel.
-/// Never auto-selects a broadcast source, never exposes BLE addresses, and never writes to headphones.
+/// Passive, read-only AirPods proximity battery &amp; wear status panel plus driver-free Windows smart controls.
+/// Automatically locks onto the strongest nearby broadcast with manual override, never exposes private BLE addresses,
+/// and never sends unverified commands to headphones.
 /// </summary>
 public partial class AirPodsStatusPanel : UserControl, IDisposable
 {
@@ -37,20 +39,39 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
 
     private readonly DeviceProfile profile;
     private readonly IAirPodsScanner scanner;
+    private readonly ulong? preferredAddress;
+    private readonly AirPodsWearController wearController;
+    private readonly AirPodsCasePopupGate casePopupGate = new();
     private readonly DispatcherTimer timer;
     private readonly ObservableCollection<SignalOption> signalOptions = [];
 
+    private AirPodsFeatureSettings featureSettings;
+    private AirPodsAapSnapshot? liveAapSnapshot;
+    private bool isConnected;
     private SignalKey? selectedKey;
+    private bool manualSelection;
     private bool lastScannerRunning;
     private bool listeningRequested;
-    private bool scanWindowEnded;
+    private bool scanStoppedUnexpectedly;
     private bool hasStartedOnce;
     private bool autoStartedOnLoad;
     private bool userPaused;
     private bool syncingPicker;
+    private bool syncingControls;
     private bool disposed;
-    private string? selectionClearedNotice;
+    private string? selectionNotice;
     private string? startFailureMessage;
+
+    public event Action<AirPodsReading?>? ReadingUpdated;
+    public event Action<AirPodsReading>? CaseOpened;
+    public event Action<AirPodsFeatureSettings>? SettingsChanged;
+    public event Func<Task>? ConnectRequested;
+    public event Func<Task>? DisconnectRequested;
+    public event Func<bool, Task>? HandsFreeChangeRequested;
+    public event Action<bool>? StartWithWindowsChanged;
+
+    public AirPodsFeatureSettings FeatureSettings => featureSettings;
+    public bool KeepListeningInBackground => featureSettings.AutoPauseOnRemoval || featureSettings.CaseOpenPopup;
 
     internal readonly record struct SignalKey(int Number, ulong Address);
 
@@ -84,16 +105,28 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         public override string ToString() => DisplayLabel;
     }
 
-    public AirPodsStatusPanel(DeviceProfile profile, IAirPodsScanner? scanner = null)
+    public AirPodsStatusPanel(
+        DeviceProfile profile,
+        IAirPodsScanner? scanner = null,
+        ulong? preferredAddress = null,
+        AirPodsFeatureSettings? initialSettings = null,
+        IMediaPlaybackTransport? mediaTransport = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         this.profile = profile;
         this.scanner = scanner ?? new AirPodsScanner(profile);
+        this.preferredAddress = preferredAddress is > 0 and <= 0xFFFFFFFFFFFF ? preferredAddress : null;
+        this.featureSettings = initialSettings ?? new AirPodsFeatureSettings();
+        wearController = new AirPodsWearController(mediaTransport);
 
         InitializeComponent();
 
         PanelTitleText.Text = $"{profile.Name} battery";
         SignalPicker.ItemsSource = signalOptions;
+        SyncFeatureControls();
+        SetConnectionState(false);
+        SetStartWithWindows(false, enabled: false);
+        SetHandsFreeState(new(false, true, "Connect or refresh to inspect Hands-Free telephony state."));
 
         timer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
         {
@@ -103,22 +136,84 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
 
         Loaded += PanelLoaded;
         Unloaded += PanelUnloaded;
-        IsVisibleChanged += PanelVisibilityChanged;
 
         ApplyStoppedState();
+    }
+
+    public void SetConnectionState(bool connected)
+    {
+        isConnected = connected;
+        ConnectAudioButton.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
+        DisconnectAudioButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+        if (!connected) wearController.Reset();
+    }
+
+    public void SetStartWithWindows(bool isChecked, bool enabled = true)
+    {
+        syncingControls = true;
+        try
+        {
+            StartWithWindowsCheck.IsChecked = isChecked;
+            StartWithWindowsCheck.IsEnabled = enabled;
+        }
+        finally
+        {
+            syncingControls = false;
+        }
+    }
+
+    public void SetHandsFreeState(HandsFreeState state)
+    {
+        syncingControls = true;
+        try
+        {
+            KeepStereoCheck.IsEnabled = state.Available && HandsFreeChangeRequested is not null;
+            KeepStereoCheck.IsChecked = state.Available && !state.Enabled;
+            KeepStereoHintText.Text = state.Available
+                ? state.Enabled
+                    ? "Hands-Free telephony is currently enabled. Turn this on to lock stereo audio and prevent mono voice-call drops."
+                    : "Hands-Free telephony is disabled — Windows stays in stereo audio even when apps check for a microphone."
+                : state.Message;
+        }
+        finally
+        {
+            syncingControls = false;
+        }
+    }
+
+    public void SetFeatureStatus(string message, bool isError = false)
+    {
+        FeatureStatusText.Text = message;
+        FeatureStatusText.Foreground = isError ? ThemeBrush("Error", FallbackError) : ThemeBrush("Muted", FallbackMuted);
+    }
+
+    /// <summary>Upgrades battery and wear cards to exact 1% hardware telemetry whenever AAP is active.</summary>
+    public void ApplyAapTelemetry(AirPodsAapSnapshot? snapshot)
+    {
+        liveAapSnapshot = snapshot is { Connected: true } ? snapshot : null;
+        if (liveAapSnapshot is { } aap && (aap.LeftBattery.Percent is not null || aap.RightBattery.Percent is not null || aap.CaseBattery.Percent is not null))
+        {
+            ApplyAapCards(aap);
+        }
+        else if (lastScannerRunning)
+        {
+            RefreshReadings();
+        }
     }
 
     public void StartListening()
     {
         if (disposed) return;
-        if (Window.GetWindow(this) is { } window && (!window.IsVisible || window.WindowState == WindowState.Minimized)) return;
 
         startFailureMessage = null;
-        selectionClearedNotice = null;
-        scanWindowEnded = false;
+        selectionNotice = null;
+        scanStoppedUnexpectedly = false;
         userPaused = false;
+        manualSelection = false;
         hasStartedOnce = true;
         listeningRequested = true;
+        wearController.Reset();
+        casePopupGate.Reset();
 
         ClearSelectionInternal(clearOptions: true);
 
@@ -137,6 +232,12 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
 
     public void StopListening() => StopInternal(userInitiated: true);
 
+    public void PauseIfIdleInBackground()
+    {
+        if (!KeepListeningInBackground)
+            StopInternal(userInitiated: false);
+    }
+
     public void RefreshReadings()
     {
         if (disposed) return;
@@ -152,10 +253,14 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
             timer.Stop();
             listeningRequested = false;
             lastScannerRunning = false;
-            scanWindowEnded = false;
-            selectionClearedNotice = null;
+            scanStoppedUnexpectedly = false;
+            selectionNotice = null;
+            manualSelection = false;
+            wearController.Reset();
+            casePopupGate.Reset();
             ClearSelectionInternal(clearOptions: true);
             ApplyErrorState("Could not read nearby Bluetooth LE broadcasts. " + ex.Message);
+            ReadingUpdated?.Invoke(null);
             return;
         }
 
@@ -168,10 +273,14 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
             timer.Stop();
             listeningRequested = false;
             lastScannerRunning = false;
-            scanWindowEnded = false;
-            selectionClearedNotice = null;
+            scanStoppedUnexpectedly = false;
+            selectionNotice = null;
+            manualSelection = false;
+            wearController.Reset();
+            casePopupGate.Reset();
             ClearSelectionInternal(clearOptions: true);
             ApplyErrorState(effectiveError);
+            ReadingUpdated?.Invoke(null);
             return;
         }
 
@@ -180,20 +289,24 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
             timer.Stop();
             if (listeningRequested || lastScannerRunning)
             {
-                scanWindowEnded = true;
+                scanStoppedUnexpectedly = true;
                 listeningRequested = false;
             }
             lastScannerRunning = false;
-            selectionClearedNotice = null;
+            selectionNotice = null;
+            manualSelection = false;
+            wearController.Reset();
+            casePopupGate.Reset();
             ClearSelectionInternal(clearOptions: true);
             ApplyStoppedState();
+            ReadingUpdated?.Invoke(null);
             return;
         }
 
         var startedNewScan = !lastScannerRunning;
         lastScannerRunning = true;
         hasStartedOnce = true;
-        scanWindowEnded = false;
+        scanStoppedUnexpectedly = false;
 
         if (!timer.IsEnabled)
             timer.Start();
@@ -203,7 +316,8 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         if (startedNewScan && selectedKey is not null)
         {
             ClearSelectionInternal(clearOptions: false);
-            selectionClearedNotice = null;
+            manualSelection = false;
+            selectionNotice = null;
         }
 
         AirPodsSignal? selectedSignal = null;
@@ -217,18 +331,71 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
                     break;
                 }
             }
+        }
 
+        if (manualSelection)
+        {
             if (selectedSignal is null)
             {
-                ClearSelectionInternal(clearOptions: false);
-                selectionClearedNotice = incoming.Count > 0
-                    ? "Your previous broadcast expired or rotated its private Bluetooth address. Choose a nearby signal again."
-                    : "The selected broadcast expired after 30 seconds without an update. Open your case near this PC to listen again.";
+                manualSelection = false;
+                selectedSignal = AirPodsSignalTracker.SelectPreferred(incoming, preferredAddress);
+                selectedKey = selectedSignal is { } recovered ? new SignalKey(recovered.Number, recovered.Address) : null;
+                selectionNotice = selectedSignal is not null
+                    ? $"Your previous broadcast expired or rotated. Auto-selected {selectedSignal}."
+                    : "The selected broadcast expired after 30 seconds without an update. Open your case near this PC to refresh.";
             }
+            else
+            {
+                selectionNotice = null;
+            }
+        }
+        else
+        {
+            var previousKey = selectedKey;
+            selectedSignal = AirPodsSignalTracker.SelectPreferred(incoming, preferredAddress, selectedSignal);
+            selectedKey = selectedSignal is { } chosen ? new SignalKey(chosen.Number, chosen.Address) : null;
+            if (selectedSignal is not null)
+                selectionNotice = null;
+            else if (previousKey is not null)
+                selectionNotice = "No recent AirPods broadcast in the last 30 seconds. Open your case near this PC to refresh.";
         }
 
         SyncSignalOptions(incoming, now);
         ApplyRunningState(incoming, selectedSignal, now);
+        ReadingUpdated?.Invoke(selectedSignal?.Reading);
+
+        if (selectedSignal is not null)
+        {
+            var reading = selectedSignal.Reading;
+            if (casePopupGate.ShouldShow(reading, now, featureSettings.CaseOpenPopup))
+                CaseOpened?.Invoke(reading);
+
+            if (isConnected && featureSettings.AutoPauseOnRemoval)
+                _ = HandleWearPlaybackAsync(reading);
+        }
+        else
+        {
+            wearController.Reset();
+        }
+    }
+
+    private async Task HandleWearPlaybackAsync(AirPodsReading reading)
+    {
+        try
+        {
+            var action = await wearController.ObserveAsync(reading, isConnected, featureSettings);
+            if (disposed || action == WearPlaybackAction.None) return;
+            await Dispatcher.InvokeAsync(() =>
+            {
+                SetFeatureStatus(action == WearPlaybackAction.Paused
+                    ? "Paused Windows media when your AirPods were removed."
+                    : "Resumed Windows media when your AirPods were placed back in ear.");
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Media session errors should never disrupt battery updates.
+        }
     }
 
     public void Dispose()
@@ -240,10 +407,11 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         timer.Tick -= TimerTick;
         Loaded -= PanelLoaded;
         Unloaded -= PanelUnloaded;
-        IsVisibleChanged -= PanelVisibilityChanged;
 
         listeningRequested = false;
         lastScannerRunning = false;
+        wearController.Reset();
+        casePopupGate.Reset();
 
         ClearSelectionInternal(clearOptions: true);
         ClearReadingDisplay();
@@ -260,12 +428,6 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
     }
 
     private void PanelUnloaded(object sender, RoutedEventArgs e) => StopInternal(userInitiated: false);
-
-    private void PanelVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (!IsVisible)
-            StopInternal(userInitiated: false);
-    }
 
     private void TimerTick(object? sender, EventArgs e)
     {
@@ -288,6 +450,14 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         StartListening();
     }
 
+    private void AutoSelectClick(object sender, RoutedEventArgs e)
+    {
+        if (disposed || !lastScannerRunning) return;
+        manualSelection = false;
+        selectionNotice = null;
+        RefreshReadings();
+    }
+
     private void SignalPickerSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (syncingPicker || disposed) return;
@@ -302,14 +472,87 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         if (SignalPicker.SelectedItem is SignalOption chosen)
         {
             selectedKey = chosen.Key;
-            selectionClearedNotice = null;
+            manualSelection = true;
+            selectionNotice = null;
             var now = DateTimeOffset.UtcNow;
             ApplyRunningState(CurrentSignals(), chosen.Signal, now);
+            ReadingUpdated?.Invoke(chosen.Signal.Reading);
         }
         else
         {
             selectedKey = null;
+            manualSelection = false;
             ApplyRunningState(CurrentSignals(), null, DateTimeOffset.UtcNow);
+            ReadingUpdated?.Invoke(null);
+        }
+    }
+
+    private void FeatureToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (syncingControls || disposed) return;
+        featureSettings = new AirPodsFeatureSettings(
+            AutoPauseOnRemoval: AutoPauseCheck.IsChecked == true,
+            OneAirPodPlayback: OneAirPodCheck.IsChecked == true,
+            LowLatencyKeepAlive: LowLatencyCheck.IsChecked == true,
+            CaseOpenPopup: CasePopupCheck.IsChecked == true);
+        OneAirPodCheck.IsEnabled = featureSettings.AutoPauseOnRemoval;
+        if (!featureSettings.AutoPauseOnRemoval) wearController.Reset();
+        if (!featureSettings.CaseOpenPopup) casePopupGate.Reset();
+        SettingsChanged?.Invoke(featureSettings);
+        SetFeatureStatus("AirPods Windows preferences saved.");
+    }
+
+    private async void KeepStereoToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (syncingControls || disposed || HandsFreeChangeRequested is null) return;
+        var disableHandsFree = KeepStereoCheck.IsChecked == true;
+        KeepStereoCheck.IsEnabled = false;
+        try
+        {
+            await HandsFreeChangeRequested.Invoke(!disableHandsFree);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            SetFeatureStatus(ex.Message, isError: true);
+        }
+    }
+
+    private void StartWithWindowsToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (syncingControls || disposed) return;
+        StartWithWindowsChanged?.Invoke(StartWithWindowsCheck.IsChecked == true);
+    }
+
+    private async void ConnectAudioClick(object sender, RoutedEventArgs e)
+    {
+        if (disposed || ConnectRequested is null) return;
+        ConnectAudioButton.IsEnabled = false;
+        try { await ConnectRequested.Invoke(); }
+        finally { ConnectAudioButton.IsEnabled = true; }
+    }
+
+    private async void DisconnectAudioClick(object sender, RoutedEventArgs e)
+    {
+        if (disposed || DisconnectRequested is null) return;
+        DisconnectAudioButton.IsEnabled = false;
+        try { await DisconnectRequested.Invoke(); }
+        finally { DisconnectAudioButton.IsEnabled = true; }
+    }
+
+    private void SyncFeatureControls()
+    {
+        syncingControls = true;
+        try
+        {
+            AutoPauseCheck.IsChecked = featureSettings.AutoPauseOnRemoval;
+            OneAirPodCheck.IsChecked = featureSettings.OneAirPodPlayback;
+            OneAirPodCheck.IsEnabled = featureSettings.AutoPauseOnRemoval;
+            LowLatencyCheck.IsChecked = featureSettings.LowLatencyKeepAlive;
+            CasePopupCheck.IsChecked = featureSettings.CaseOpenPopup;
+        }
+        finally
+        {
+            syncingControls = false;
         }
     }
 
@@ -317,9 +560,12 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
     {
         timer.Stop();
         listeningRequested = false;
-        scanWindowEnded = false;
-        selectionClearedNotice = null;
+        scanStoppedUnexpectedly = false;
+        selectionNotice = null;
         startFailureMessage = null;
+        manualSelection = false;
+        wearController.Reset();
+        casePopupGate.Reset();
         if (userInitiated)
             userPaused = true;
 
@@ -334,6 +580,7 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         try { scanner.Stop(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
         lastScannerRunning = false;
         ApplyStoppedState();
+        ReadingUpdated?.Invoke(null);
     }
 
     private void ClearSelectionInternal(bool clearOptions)
@@ -450,51 +697,49 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
 
         ConfigureToggleButton("Pause", "Pause AirPods broadcast listening", isPrimary: false);
         RestartScanButton.Visibility = Visibility.Visible;
+        AutoSelectButton.Visibility = manualSelection && count > 1 ? Visibility.Visible : Visibility.Collapsed;
 
         if (selected is not null)
         {
-            SetStatusBadge("USER-SELECTED BROADCAST", ThemeBrush("AccentSoft", FallbackAccentSoft), AccentBorderBrush, ThemeBrush("Accent", FallbackAccent), ThemeBrush("Accent", FallbackAccent));
+            var exactMatch = preferredAddress is { } addr && selected.Address == addr;
+            var badgeText = manualSelection ? "MANUAL SIGNAL" : exactMatch ? "PAIRED SIGNAL" : "AUTO-SELECTED";
+            SetStatusBadge(badgeText, ThemeBrush("AccentSoft", FallbackAccentSoft), AccentBorderBrush, ThemeBrush("Accent", FallbackAccent), ThemeBrush("Accent", FallbackAccent));
+            WearBadgeBorder.Visibility = Visibility.Visible;
+            WearBadgeText.Text = selected.Reading.WearSummary.ToUpperInvariant();
+            WearBadgeText.Foreground = selected.Reading.InEarCount > 0 ? ThemeBrush("Accent", FallbackAccent) : ThemeBrush("Muted", FallbackMuted);
+
             StatusBanner.Background = ThemeBrush("Input", FallbackInput);
             StatusBanner.BorderBrush = AccentBorderBrush;
             SelectedMetaRow.Visibility = Visibility.Visible;
-            SourceMetaText.Text = $"USER-SELECTED NEARBY BROADCAST  ·  {selected.ToString().ToUpperInvariant()}";
+            var modeLabel = manualSelection ? "MANUAL SELECTION" : exactMatch ? "MATCHED PAIRED ADDRESS" : "AUTO-SELECTED CLOSEST BROADCAST";
+            SourceMetaText.Text = $"{modeLabel}  ·  {selected.ToString().ToUpperInvariant()}";
             SignalStrengthText.Text = FormatRssi(selected.Rssi);
             FreshnessText.Text = FormatFreshness(selected.SeenAt, now);
             StatusText.Foreground = ThemeBrush("Muted", FallbackMuted);
-            StatusText.Text = count > 1
-                ? $"Showing estimates from {selected}. There are {count} nearby signals; check these levels against your iPhone."
-                : $"Showing estimates from {selected}. Check these levels against your iPhone.";
+            StatusText.Text = selectionNotice ?? (manualSelection
+                ? $"Showing estimates from {selected}. Press Auto to return to automatic selection."
+                : count > 1
+                    ? $"Automatically showing the strongest nearby broadcast ({selected} of {count}). Switch signals above if another pair is nearby."
+                    : $"Automatically showing nearby estimates from {selected}.");
 
             ApplyBatteryCards(selected.Reading);
+            if (liveAapSnapshot is { Connected: true } aap && (aap.LeftBattery.Percent is not null || aap.RightBattery.Percent is not null || aap.CaseBattery.Percent is not null))
+                ApplyAapCards(aap);
             return;
         }
 
         ClearReadingDisplay();
         SelectedMetaRow.Visibility = Visibility.Collapsed;
+        AutoSelectButton.Visibility = Visibility.Collapsed;
+        WearBadgeBorder.Visibility = Visibility.Collapsed;
 
-        if (selectionClearedNotice is not null)
+        if (selectionNotice is not null)
         {
-            SetStatusBadge("SIGNAL EXPIRED", ThemeBrush("AccentSoft", FallbackAccentSoft), AccentBorderBrush, ThemeBrush("Accent", FallbackAccent), ThemeBrush("Accent", FallbackAccent));
+            SetStatusBadge("WAITING", ThemeBrush("AccentSoft", FallbackAccentSoft), AccentBorderBrush, ThemeBrush("Accent", FallbackAccent), ThemeBrush("Accent", FallbackAccent));
             StatusBanner.Background = ThemeBrush("AccentSoft", FallbackAccentSoft);
             StatusBanner.BorderBrush = AccentBorderBrush;
             StatusText.Foreground = ThemeBrush("Ink", FallbackInk);
-            StatusText.Text = selectionClearedNotice;
-        }
-        else if (count > 1)
-        {
-            SetStatusBadge("PICK A SIGNAL", ThemeBrush("AccentSoft", FallbackAccentSoft), AccentBorderBrush, ThemeBrush("Accent", FallbackAccent), ThemeBrush("Accent", FallbackAccent));
-            StatusBanner.Background = ThemeBrush("Input", FallbackInput);
-            StatusBanner.BorderBrush = AccentBorderBrush;
-            StatusText.Foreground = ThemeBrush("Ink", FallbackInk);
-            StatusText.Text = $"{count} matching {profile.Name} broadcasts are nearby. SoundCity never guesses which pair is yours — open your case near this PC, pick a signal above, and compare with your iPhone.";
-        }
-        else if (count == 1)
-        {
-            SetStatusBadge("PICK A SIGNAL", ThemeBrush("AccentSoft", FallbackAccentSoft), AccentBorderBrush, ThemeBrush("Accent", FallbackAccent), ThemeBrush("Accent", FallbackAccent));
-            StatusBanner.Background = ThemeBrush("Input", FallbackInput);
-            StatusBanner.BorderBrush = AccentBorderBrush;
-            StatusText.Foreground = ThemeBrush("Ink", FallbackInk);
-            StatusText.Text = $"1 matching {profile.Name} broadcast detected nearby. Select it above to view approximate battery levels, then verify it matches your iPhone.";
+            StatusText.Text = selectionNotice;
         }
         else
         {
@@ -502,7 +747,7 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
             StatusBanner.Background = ThemeBrush("Input", FallbackInput);
             StatusBanner.BorderBrush = ThemeBrush("Stroke", FallbackStroke);
             StatusText.Foreground = ThemeBrush("Muted", FallbackMuted);
-            StatusText.Text = $"Listening passively for nearby {profile.Name} broadcasts (up to 60 seconds). Open your charging case lid near this PC to trigger a broadcast.";
+            StatusText.Text = $"Listening passively for nearby {profile.Name} broadcasts. Open your charging case lid near this PC and SoundCity will select them automatically.";
         }
     }
 
@@ -513,16 +758,18 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         PickerPlaceholderText.Visibility = Visibility.Visible;
         SelectedMetaRow.Visibility = Visibility.Collapsed;
         RestartScanButton.Visibility = Visibility.Collapsed;
+        AutoSelectButton.Visibility = Visibility.Collapsed;
+        WearBadgeBorder.Visibility = Visibility.Collapsed;
         StatusBanner.Background = ThemeBrush("Input", FallbackInput);
         StatusBanner.BorderBrush = ThemeBrush("Stroke", FallbackStroke);
         StatusText.Foreground = ThemeBrush("Muted", FallbackMuted);
 
-        if (scanWindowEnded)
+        if (scanStoppedUnexpectedly)
         {
-            SetStatusBadge("SCAN ENDED", ThemeBrush("Raised", FallbackRaised), ThemeBrush("Stroke", FallbackStroke), IdleDotBrush, ThemeBrush("Muted", FallbackMuted));
-            SignalCountText.Text = "Scan window ended";
-            PickerPlaceholderText.Text = "60-second listening window ended";
-            StatusText.Text = "The 60-second listening window ended and temporary readings were cleared. Press Listen again to check nearby broadcasts.";
+            SetStatusBadge("STOPPED", ThemeBrush("Raised", FallbackRaised), ThemeBrush("Stroke", FallbackStroke), IdleDotBrush, ThemeBrush("Muted", FallbackMuted));
+            SignalCountText.Text = "Listening stopped";
+            PickerPlaceholderText.Text = "Listening stopped";
+            StatusText.Text = "Bluetooth LE listening stopped and temporary readings were cleared. Press Listen again to resume.";
             ConfigureToggleButton("Listen again", "Start AirPods broadcast listening again", isPrimary: true);
         }
         else if (hasStartedOnce)
@@ -530,7 +777,7 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
             SetStatusBadge("PAUSED", ThemeBrush("Raised", FallbackRaised), ThemeBrush("Stroke", FallbackStroke), IdleDotBrush, ThemeBrush("Muted", FallbackMuted));
             SignalCountText.Text = "Listening paused";
             PickerPlaceholderText.Text = "Listening paused";
-            StatusText.Text = "Listening is paused and live readings are cleared. Press Listen again to check nearby broadcasts.";
+            StatusText.Text = "Listening is paused and live readings are cleared. Press Listen again to resume automatic detection.";
             ConfigureToggleButton("Listen again", "Resume AirPods broadcast listening", isPrimary: true);
         }
         else
@@ -552,6 +799,8 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         SignalCountText.Text = "Adapter unavailable";
         SelectedMetaRow.Visibility = Visibility.Collapsed;
         RestartScanButton.Visibility = Visibility.Collapsed;
+        AutoSelectButton.Visibility = Visibility.Collapsed;
+        WearBadgeBorder.Visibility = Visibility.Collapsed;
 
         var errorBrush = ThemeBrush("Error", FallbackError);
         SetStatusBadge("BLUETOOTH ERROR", ErrorSurfaceBrush, ErrorBorderBrush, errorBrush, errorBrush);
@@ -565,23 +814,71 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
 
     private void ApplyBatteryCards(AirPodsReading reading)
     {
+        var leftState = reading.LeftInEar ? "In ear" : reading.BothInCase || reading.Left.Charging == true ? "In case" : reading.Left.Percent is not null ? "Out of ear" : "Not detected";
+        var rightState = reading.RightInEar ? "In ear" : reading.BothInCase || reading.Right.Charging == true ? "In case" : reading.Right.Percent is not null ? "Out of ear" : "Not detected";
+        var caseState = reading.Case.Percent is not null ? reading.CaseLidText : "Not reported";
+
         UpdateCard(
             "Left earbud", LeftCard, LeftIconPath, null,
-            LeftBatteryText, LeftChargingPill, LeftChargingText,
+            LeftBatteryText, LeftStateText, LeftChargingPill, LeftChargingText,
             LeftBarFillColumn, LeftBarRestColumn, LeftBarFill,
-            reading.Left);
+            reading.Left, leftState, highlightState: reading.LeftInEar);
 
         UpdateCard(
             "Right earbud", RightCard, RightIconPath, null,
-            RightBatteryText, RightChargingPill, RightChargingText,
+            RightBatteryText, RightStateText, RightChargingPill, RightChargingText,
             RightBarFillColumn, RightBarRestColumn, RightBarFill,
-            reading.Right);
+            reading.Right, rightState, highlightState: reading.RightInEar);
 
         UpdateCard(
             "Charging case", CaseCard, CaseIconPath, CaseIconDot,
-            CaseBatteryText, CaseChargingPill, CaseChargingText,
+            CaseBatteryText, CaseStateText, CaseChargingPill, CaseChargingText,
             CaseBarFillColumn, CaseBarRestColumn, CaseBarFill,
-            reading.Case);
+            reading.Case, caseState, highlightState: reading.Case.Percent is not null && reading.LidOpen);
+    }
+
+    private void ApplyAapCards(AirPodsAapSnapshot aap)
+    {
+        WearBadgeBorder.Visibility = Visibility.Visible;
+        WearBadgeText.Text = aap.WearSummary.ToUpperInvariant();
+        WearBadgeText.Foreground = aap.LeftEar == AapEarStatus.InEar || aap.RightEar == AapEarStatus.InEar
+            ? ThemeBrush("Accent", FallbackAccent)
+            : ThemeBrush("Muted", FallbackMuted);
+
+        SetStatusBadge("AAP EXACT 1%", ThemeBrush("AccentSoft", FallbackAccentSoft), AccentBorderBrush, ThemeBrush("Accent", FallbackAccent), ThemeBrush("Accent", FallbackAccent));
+        StatusBanner.Background = ThemeBrush("Input", FallbackInput);
+        StatusBanner.BorderBrush = AccentBorderBrush;
+        StatusText.Foreground = ThemeBrush("Muted", FallbackMuted);
+        StatusText.Text = "Showing exact 1% battery and hardware ear status directly over Apple's AAP channel.";
+
+        static AirPodsBattery ToBattery(AapBattery b) =>
+            new(b.Percent is { } pct ? pct : null, b.Status switch { AapBatteryStatus.Charging => true, AapBatteryStatus.Discharging => false, _ => null });
+        static string EarLabel(AapEarStatus? ear) => ear switch
+        {
+            AapEarStatus.InEar => "In ear",
+            AapEarStatus.OutOfEar => "Out of ear",
+            AapEarStatus.InCase => "In case",
+            AapEarStatus.Disconnected => "Disconnected",
+            _ => "Connected"
+        };
+
+        UpdateCard(
+            "Left earbud", LeftCard, LeftIconPath, null,
+            LeftBatteryText, LeftStateText, LeftChargingPill, LeftChargingText,
+            LeftBarFillColumn, LeftBarRestColumn, LeftBarFill,
+            ToBattery(aap.LeftBattery), EarLabel(aap.LeftEar), highlightState: aap.LeftEar == AapEarStatus.InEar, exactPercent: true);
+
+        UpdateCard(
+            "Right earbud", RightCard, RightIconPath, null,
+            RightBatteryText, RightStateText, RightChargingPill, RightChargingText,
+            RightBarFillColumn, RightBarRestColumn, RightBarFill,
+            ToBattery(aap.RightBattery), EarLabel(aap.RightEar), highlightState: aap.RightEar == AapEarStatus.InEar, exactPercent: true);
+
+        UpdateCard(
+            "Charging case", CaseCard, CaseIconPath, CaseIconDot,
+            CaseBatteryText, CaseStateText, CaseChargingPill, CaseChargingText,
+            CaseBarFillColumn, CaseBarRestColumn, CaseBarFill,
+            ToBattery(aap.CaseBattery), aap.CaseBattery.Percent is not null ? "Reported via AAP" : "Not reported", highlightState: false, exactPercent: true);
     }
 
     private void ClearReadingDisplay()
@@ -589,21 +886,21 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         var unknown = new AirPodsBattery(null, null);
         UpdateCard(
             "Left earbud", LeftCard, LeftIconPath, null,
-            LeftBatteryText, LeftChargingPill, LeftChargingText,
+            LeftBatteryText, LeftStateText, LeftChargingPill, LeftChargingText,
             LeftBarFillColumn, LeftBarRestColumn, LeftBarFill,
-            unknown);
+            unknown, "Not detected", highlightState: false);
 
         UpdateCard(
             "Right earbud", RightCard, RightIconPath, null,
-            RightBatteryText, RightChargingPill, RightChargingText,
+            RightBatteryText, RightStateText, RightChargingPill, RightChargingText,
             RightBarFillColumn, RightBarRestColumn, RightBarFill,
-            unknown);
+            unknown, "Not detected", highlightState: false);
 
         UpdateCard(
             "Charging case", CaseCard, CaseIconPath, CaseIconDot,
-            CaseBatteryText, CaseChargingPill, CaseChargingText,
+            CaseBatteryText, CaseStateText, CaseChargingPill, CaseChargingText,
             CaseBarFillColumn, CaseBarRestColumn, CaseBarFill,
-            unknown);
+            unknown, "Not detected", highlightState: false);
     }
 
     private void UpdateCard(
@@ -612,12 +909,16 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         Path iconPath,
         Ellipse? iconDot,
         TextBlock levelText,
+        TextBlock stateText,
         Border chargingPill,
         TextBlock chargingText,
         ColumnDefinition fillColumn,
         ColumnDefinition restColumn,
         Border barFill,
-        AirPodsBattery battery)
+        AirPodsBattery battery,
+        string physicalState,
+        bool highlightState,
+        bool exactPercent = false)
     {
         var accent = ThemeBrush("Accent", FallbackAccent);
         var accentSoft = ThemeBrush("AccentSoft", FallbackAccentSoft);
@@ -627,8 +928,11 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
         var stroke = ThemeBrush("Stroke", FallbackStroke);
         var error = ThemeBrush("Error", FallbackError);
 
-        levelText.Text = battery.LevelText;
+        var formattedLevel = exactPercent && battery.Percent is { } exact ? $"{exact}%" : battery.LevelText;
+        levelText.Text = formattedLevel;
         chargingText.Text = battery.ChargingText;
+        stateText.Text = physicalState;
+        stateText.Foreground = highlightState ? accent : battery.Percent is not null ? muted : subtle;
 
         if (battery.Percent is { } rawPercent)
         {
@@ -675,7 +979,7 @@ public partial class AirPodsStatusPanel : UserControl, IDisposable
             chargingText.Foreground = subtle;
         }
 
-        AutomationProperties.SetName(card, $"{componentName} battery: {battery.LevelText}, {battery.ChargingText}");
+        AutomationProperties.SetName(card, $"{componentName} battery: {battery.LevelText}, {physicalState}, {battery.ChargingText}");
     }
 
     private void SetStatusBadge(string text, Brush background, Brush border, Brush dot, Brush foreground)

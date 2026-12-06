@@ -46,10 +46,16 @@ public partial class MainWindow
                 confirm.IsChecked = false;
                 if (devices.SelectedItem is PairedDevice p)
                 {
-                    var model = DeviceProfileMappings.Resolve(p.Name, p.BluetoothAddress, saved);
+                    var hardware = BluetoothDiscovery.ReadHardwareProfile(p.BluetoothAddress);
+                    var model = DeviceProfileMappings.Resolve(p.Name, p.BluetoothAddress, saved, hardware);
                     models.SelectedItem = models.Items.Cast<OptionChoice>().FirstOrDefault(m => m.Id == model?.Id);
-                    models.IsEnabled = DeviceCatalog.Match(p.Name) is null;
-                    feedback.Text = models.IsEnabled ? "Saved on this PC. This does not rename or change the headphones." : "This exact Bluetooth name already identifies its model.";
+                    var autoIdentified = DeviceCatalog.Match(p.Name) ?? hardware;
+                    models.IsEnabled = autoIdentified is null;
+                    feedback.Text = autoIdentified is null
+                        ? "Saved on this PC. This does not rename or change the headphones."
+                        : hardware is not null && DeviceCatalog.Match(p.Name) is null
+                            ? "Identified automatically from the headphones' Bluetooth hardware model ID."
+                            : "This exact Bluetooth name already identifies its model.";
                 }
                 Update();
             };

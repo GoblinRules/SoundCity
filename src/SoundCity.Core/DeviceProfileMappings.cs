@@ -14,8 +14,8 @@ public sealed class DeviceProfileMappings(string file)
         return saved;
     }
 
-    public static DeviceProfile? Resolve(string name, ulong address, IReadOnlyDictionary<string, string> saved)
-        => DeviceCatalog.Match(name) ?? (saved.TryGetValue(DeviceCatalog.FormatAddress(address), out var id) ? DeviceCatalog.All.SingleOrDefault(p => p.Id == id) : null);
+    public static DeviceProfile? Resolve(string name, ulong address, IReadOnlyDictionary<string, string> saved, DeviceProfile? hardwareProfile = null)
+        => DeviceCatalog.Match(name) ?? hardwareProfile ?? (saved.TryGetValue(DeviceCatalog.FormatAddress(address), out var id) ? DeviceCatalog.All.SingleOrDefault(p => p.Id == id) : null);
 
     public void Save(ulong address, DeviceProfile? profile)
     {

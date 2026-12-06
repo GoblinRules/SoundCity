@@ -12,8 +12,12 @@ if ($ArtifactsPath) { $buildOptions += @('--artifacts-path', [IO.Path]::GetFullP
 & (Join-Path $PSScriptRoot 'Get-Backend.ps1')
 if ($Publish) {
     & $DotNetPath publish (Join-Path $taskRoot 'src\SoundCity.App') -c Release -r win-x64 --self-contained true -o $OutputDirectory @buildOptions
+    if ($LASTEXITCODE -ne 0) { throw 'SoundCity app publish failed.' }
+    & $DotNetPath publish (Join-Path $taskRoot 'src\SoundCity.AirPodsService') -c Release -r win-x64 --self-contained true -o $OutputDirectory @buildOptions
 } else {
     & $DotNetPath build (Join-Path $taskRoot 'src\SoundCity.App') -c Release @buildOptions
+    if ($LASTEXITCODE -ne 0) { throw 'SoundCity app build failed.' }
+    & $DotNetPath build (Join-Path $taskRoot 'src\SoundCity.AirPodsService') -c Release @buildOptions
 }
 if ($LASTEXITCODE -ne 0) { throw 'SoundCity build failed.' }
 if ($Publish) {

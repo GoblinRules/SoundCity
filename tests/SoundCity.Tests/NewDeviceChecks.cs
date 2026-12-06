@@ -27,6 +27,7 @@ internal static class NewDeviceChecks
             maps.Save(0x123456789ABC, DeviceCatalog.AirPodsPro3);
             check(DeviceProfileMappings.Resolve("Listener's AirPods Pro", 0x123456789ABC, maps.Read()) == DeviceCatalog.AirPodsPro3, "Explicit model selection survives storage for renamed headphones");
             check(DeviceProfileMappings.Resolve("Listener's AirPods Pro", 0x123456789ABD, maps.Read()) is null, "A model selection cannot leak to another device");
+            check(DeviceProfileMappings.Resolve("Listener's AirPods Pro", 0x123456789ABD, maps.Read(), DeviceCatalog.AirPodsPro3) == DeviceCatalog.AirPodsPro3, "Verified hardware VID/PID identifies personally named AirPods automatically");
             check(DeviceProfileMappings.Resolve("UGREEN Studio Max5s", 0x123456789ABC, maps.Read()) == DeviceCatalog.Max5s, "Exact known model takes precedence over stale manual selection");
             maps.Save(0x123456789ABC, null);
             check(maps.Read().Count == 0, "User can forget a model selection");

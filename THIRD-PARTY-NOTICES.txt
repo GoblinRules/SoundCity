@@ -73,10 +73,26 @@ https://github.com/fcs61/PodPanel
   156fa7733e5c2affeb08093b0b681a142e2200cd, ProximityPairing.cs.
 https://github.com/maoleng/Wireless-Device-Battery-Monitor
   Revision 22e3e8528f8415e656d4ef7830213a7c4ec0b594, src/drivers/airpods.cpp.
-These sources were consulted for Apple manufacturer-data framing, model IDs,
-battery nibbles and charging-bit assignments. SoundCity's C# parser and scanner
-are an original implementation under GPL-3.0-only. No upstream binaries,
-private captures, encrypted payloads or ownership-matching heuristics are bundled.
+https://github.com/SpriteOvO/AirPodsDesktop
+  SpriteOvO and contributors; GPL-3.0. Consulted for Continuity 0x07 in-ear and lid bitfields.
+https://github.com/JamesCJ60/WinPods
+  JamesCJ60 and contributors. Consulted for Windows Bluetooth registry PID lookup,
+  Hands-Free service toggle, and Core Audio Bluetooth reconnect patterns.
+
+AirPods AAP Bridge & L2CAP Transport:
+https://github.com/FPNDev/wpods
+  FPNDev and contributors; GNU GPL version 3. Revision: 30dc36d.
+  SoundCity.AirPodsService and SoundCity.Core/AirPodsAap.cs + AirPodsServiceBridge.cs
+  adapt WPods's pure-C# WinUSB + usbip-win2 Bluetooth HCI/L2CAP proxy and AAP protocol
+  implementation under GPL-3.0, modified for SoundCity's service identifiers, pipe names,
+  and AAP-only bridge scope.
+
+usbip-win2 v0.9.8.1 (optional, user-initiated download via SoundCity.AirPodsService --setup):
+https://github.com/vadimgrn/usbip-win2
+  Copyright Vadym Hrynchyshyn and contributors; BSD 2-Clause License.
+  Microsoft-signed Windows USB/IP virtual host controller driver; downloaded only when
+  the user explicitly enables Native AirPods Controls, verified against pinned SHA-256:
+  38CAD6D4432B52D5BB9409D9AD03B72FDFFC4ADA4CD3A48FBECA1A2752A8518A.
 
 Product names belong to their respective owners. SoundCity is independent
 of Soundcore, Anker, Ugreen, Parrot, Beats and Apple. Vendor artwork is not bundled.

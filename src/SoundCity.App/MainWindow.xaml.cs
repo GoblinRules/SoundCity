@@ -41,7 +41,7 @@ public partial class MainWindow : Window
     private record CategoryChoice(string Id, string Name) { public override string ToString() => Name; }
     private record OptionChoice(string Id, string Name) { public override string ToString() => Name; }
 
-    public MainWindow(bool demo, bool openWindowsEqualizer = false, ControlViewPreferences? controlViews = null)
+    public MainWindow(bool demo, bool openWindowsEqualizer = false, ControlViewPreferences? controlViews = null, bool startInTray = false)
     {
         this.controlViews = controlViews ?? ControlViewPreferences.Current;
         InitializeComponent();
@@ -66,11 +66,12 @@ public partial class MainWindow : Window
         menu.Items.Add("Refresh devices", null, (_, _) => Dispatcher.Invoke(() => ScanClick(this, new RoutedEventArgs())));
         menu.Items.Add("Exit", null, (_, _) => Dispatcher.Invoke(Close));
         tray.ContextMenuStrip = menu;
-        Closed += (_, _) => { operation?.Cancel(); airPodsPanel?.Dispose(); tray.Dispose(); menu.Dispose(); trayIcon.Dispose(); };
-        IsVisibleChanged += (_, _) => { if (!IsVisible) airPodsPanel?.StopListening(); };
-        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) airPodsPanel?.StopListening(); };
+        Closed += (_, _) => { operation?.Cancel(); lowLatencyKeepAlive.Dispose(); DisposeAirPodsNativePanel(); airPodsPopup?.Close(); airPodsPanel?.Dispose(); tray.Dispose(); menu.Dispose(); trayIcon.Dispose(); };
+        IsVisibleChanged += (_, _) => { if (!IsVisible) airPodsPanel?.PauseIfIdleInBackground(); };
+        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) airPodsPanel?.PauseIfIdleInBackground(); };
         Loaded += async (_, _) =>
         {
+            if (startInTray) return;
             await RunAsync("Finding your paired headphones…", DiscoverAsync);
             if (openWindowsEqualizer && Selected is not null)
                 CategoryPicker.SelectedItem = CategoryPicker.Items.Cast<CategoryChoice>().FirstOrDefault(c => c.Id == "windowsEqualizer");
@@ -102,8 +103,11 @@ public partial class MainWindow : Window
 
     private async void DeviceChanged(object sender, SelectionChangedEventArgs e)
     {
+        lowLatencyKeepAlive.Stop();
+        DisposeAirPodsNativePanel();
         airPodsPanel?.Dispose();
         airPodsPanel = null;
+        tray.Text = "SoundCity";
         settings = [];
         readAt = null;
         serviceReport = null;
@@ -152,7 +156,7 @@ public partial class MainWindow : Window
                 RenderSettings();
                 airPodsPanel?.StartListening();
                 Status.Text = AirPodsProtocol.Supports(device.Profile)
-                    ? "Listening for nearby AirPods batteries. Choose a signal in the battery panel; no headphone settings were changed."
+                    ? "Listening for nearby AirPods batteries and selecting your closest signal automatically; no headphone settings were changed."
                     : "Windows audio controls refreshed. See the support details for this model.";
                 return;
             }
@@ -455,8 +459,12 @@ public partial class MainWindow : Window
         AudioPanel.Visibility = Visibility.Visible;
         if (!demo && AirPodsProtocol.Supports(device.Profile))
         {
-            airPodsPanel ??= new AirPodsStatusPanel(device.Profile);
+            airPodsPanel ??= CreateAirPodsPanel(device);
+            airPodsPanel.SetConnectionState(device.Connected);
             ControlsPanel.Children.Add(airPodsPanel);
+            airPodsNativePanel ??= CreateAirPodsNativePanel(device);
+            airPodsNativePanel.SetHeadphoneConnected(device.Connected);
+            ControlsPanel.Children.Add(airPodsNativePanel);
         }
         var content = new StackPanel();
         content.Children.Add(new TextBlock { Text = "WINDOWS AUDIO SUPPORT", FontSize = 10, Foreground = Theme("Accent"), FontWeight = FontWeights.SemiBold });
@@ -464,7 +472,7 @@ public partial class MainWindow : Window
         var description = device.Profile.Id switch
         {
             "solobuds" => "Solo Buds support Windows volume and mute here. They do not have active noise cancellation or transparency. Battery and button preferences are not available in SoundCity yet. The Studio Buds AutoEq profile is for a different model and is not applied to Solo Buds.",
-            "airpodspro1" or "airpodspro2" or "airpodspro3" => "Use Windows volume, mute, equaliser and boost for this output. The battery panel reads nearby AirPods broadcasts without an extra driver. Noise cancellation and other Apple settings are still managed on your iPhone or with the headphone controls; SoundCity does not install an Apple driver or change Windows security settings.",
+            "airpodspro1" or "airpodspro2" or "airpodspro3" => "Use driver-free live battery & ear detection, auto-pause/resume, Hands-Free stereo lock, low-latency keep-alive, and case-open popups immediately — or enable SoundCity's built-in Native AirPods Bridge above (Microsoft-signed usbip-win2 + WinUSB, Secure Boot on, no Test Mode) for ANC, Transparency, Adaptive Audio, Conversation Awareness, Personalized Volume, Hearing Assistance, stem settings, exact 1% battery, and AirPods Pro 3 Heart Rate.",
             _ => $"SoundCity recognizes your {device.Profile.Name}. Windows volume and mute are available for its connected output. Onboard EQ, listening modes and button settings still need exact-model protocol support."
         };
         content.Children.Add(new TextBlock { Text = description, Foreground = Theme("Muted"), LineHeight = 23 });
@@ -544,6 +552,12 @@ public partial class MainWindow : Window
     private void CancelClick(object sender, RoutedEventArgs e) => operation?.Cancel();
     private void BluetoothClick(object sender, RoutedEventArgs e) => Process.Start(new ProcessStartInfo("ms-settings:bluetooth") { UseShellExecute = true });
     private void TrayClick(object sender, RoutedEventArgs e) { tray.Visible = true; Hide(); }
+    public async void StartMinimizedToTray()
+    {
+        tray.Visible = true;
+        await RunAsync("Finding your paired headphones…", DiscoverAsync);
+        airPodsPanel?.StartListening();
+    }
     private void RestoreWindow() { Show(); WindowState = WindowState.Normal; Activate(); tray.Visible = false; }
     private void MinimizeClick(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
     private void MaximizeClick(object sender, RoutedEventArgs e) { if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this); else SystemCommands.MaximizeWindow(this); }

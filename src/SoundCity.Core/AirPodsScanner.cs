@@ -19,11 +19,8 @@ public sealed class AirPodsScanner : IAirPodsScanner
     private readonly object gate = new();
     private readonly AirPodsSignalTracker tracker;
     private BluetoothLEAdvertisementWatcher? watcher;
-    private Timer? deadline;
     private string? error;
-    private long started;
     private bool disposed;
-    public static readonly TimeSpan ScanDuration = TimeSpan.FromMinutes(1);
 
     public AirPodsScanner(DeviceProfile profile)
     {
@@ -43,12 +40,7 @@ public sealed class AirPodsScanner : IAirPodsScanner
                 watcher = new() { ScanningMode = BluetoothLEScanningMode.Passive };
                 watcher.Received += Received;
                 watcher.Stopped += Stopped;
-                started = Environment.TickCount64;
                 watcher.Start();
-                var expected = watcher;
-                if (expected is not null)
-                    deadline = new Timer(_ => { lock (gate) { if (ReferenceEquals(watcher, expected)) StopLocked(); } },
-                        null, ScanDuration, Timeout.InfiniteTimeSpan);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -63,7 +55,6 @@ public sealed class AirPodsScanner : IAirPodsScanner
         lock (gate)
         {
             var now = DateTimeOffset.UtcNow;
-            if (watcher is not null && ScanExpired()) StopLocked();
             return new(watcher is not null, error, tracker.Recent(now));
         }
     }
@@ -74,8 +65,6 @@ public sealed class AirPodsScanner : IAirPodsScanner
     {
         var old = watcher;
         watcher = null;
-        deadline?.Dispose();
-        deadline = null;
         tracker.Clear();
         if (old is null) return;
         old.Received -= Received;
@@ -99,7 +88,6 @@ public sealed class AirPodsScanner : IAirPodsScanner
         lock (gate)
         {
             if (!ReferenceEquals(sender, watcher)) return;
-            if (ScanExpired()) { StopLocked(); return; }
             try
             {
                 foreach (var manufacturer in args.Advertisement.ManufacturerData)
@@ -124,6 +112,4 @@ public sealed class AirPodsScanner : IAirPodsScanner
     {
         lock (gate) { StopLocked(); disposed = true; }
     }
-
-    private bool ScanExpired() => Environment.TickCount64 - started >= ScanDuration.TotalMilliseconds;
 }
