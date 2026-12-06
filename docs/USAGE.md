@@ -24,7 +24,24 @@ headphones allow only one control client at a time.
 
 AirPods Pro 1, Pro 2 (Lightning or USB-C) and Pro 3 have a battery panel. Use
 **Identify headphones** to select the exact generation if Windows shows a personal
-name or just “AirPods Pro”. This feature is on `main`; the v0.1.0 installer predates it.
+name or just “AirPods Pro”. This feature is included in version **0.1.1** and newer.
+
+For first-time AirPods Pro 3 setup on a laptop:
+
+1. Put both earbuds in the charging case, open the lid and keep it near the laptop.
+2. Double-tap the front of the case until the status light flashes white.
+3. In Windows **Settings → Bluetooth & devices** (Windows 11) or **Devices →
+   Bluetooth & other devices** (Windows 10), turn Bluetooth on, choose **Add device
+   → Bluetooth**, and select your AirPods.
+4. Open SoundCity, refresh devices and select the AirPods. If their name does not
+   identify the generation, use **Identify headphones → Apple AirPods Pro 3**.
+
+Apple lists **A3063 / A3064 / A3065** for the Pro 3 earbuds and **A3122** for their
+MagSafe charging case. A3122 is not Soundcore Life P3 (A3939). See Apple's
+[model identification](https://support.apple.com/en-gb/109525) and
+[Windows pairing instructions](https://support.apple.com/en-gb/108786).
+
+Once paired:
 
 1. Select the AirPods in the sidebar and open **AirPods batteries & audio**.
 2. Open the charging case near the PC. Start or refresh battery listening if paused.

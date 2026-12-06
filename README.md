@@ -24,13 +24,13 @@ A native desktop app in graphite, midnight and orange.</p>
 
 | Download | Choose this for |
 | --- | --- |
-| **[Windows installer · v0.1.0](https://github.com/GoblinRules/SoundCity/releases/download/v0.1.0/SoundCity-0.1.0-Setup-x64.exe)** | The easiest setup: a Start menu shortcut, optional desktop shortcut and Windows uninstall entry. |
-| [Portable ZIP · v0.1.0](https://github.com/GoblinRules/SoundCity/releases/download/v0.1.0/SoundCity-0.1.0-Portable-x64.zip) | Extract into a folder and open `SoundCity.exe`. |
-| [SHA-256 checksums](https://github.com/GoblinRules/SoundCity/releases/download/v0.1.0/SHA256SUMS.txt) | Verify the downloaded installer or ZIP. |
+| **[Windows installer · v0.1.1](https://github.com/GoblinRules/SoundCity/releases/download/v0.1.1/SoundCity-0.1.1-Setup-x64.exe)** | The easiest setup: a Start menu shortcut, optional desktop shortcut and Windows uninstall entry. |
+| [Portable ZIP · v0.1.1](https://github.com/GoblinRules/SoundCity/releases/download/v0.1.1/SoundCity-0.1.1-Portable-x64.zip) | Extract into a folder and open `SoundCity.exe`. |
+| [SHA-256 checksums](https://github.com/GoblinRules/SoundCity/releases/download/v0.1.1/SHA256SUMS.txt) | Verify the downloaded installer or ZIP. |
 
 **Requirements:** Windows 10 version 2004 or newer, or Windows 11, with x64 support. The .NET 10 runtime is included. SoundCity installs for your Windows account without administrator access.
 
-This first release is **unsigned**, so Windows may display an unknown-publisher or SmartScreen warning. Read the [release notes](https://github.com/GoblinRules/SoundCity/releases/latest) for validation and known limitations. Equalizer APO is a separate, optional installation.
+This release is **unsigned**, so Windows may display an unknown-publisher or SmartScreen warning. Read the [release notes](https://github.com/GoblinRules/SoundCity/releases/latest) for validation and known limitations. Equalizer APO is a separate, optional installation.
 
 ## A look inside
 
@@ -94,7 +94,7 @@ For a renamed device, choose **Identify headphones** and confirm its exact model
 
 Availability can change with firmware and device state. SoundCity exposes reported capabilities rather than inventing controls or battery values. See [device implementation notes](docs/DEVICE-SUPPORT.md) for protocols, model codes and outstanding validation.
 
-AirPods battery support is new on `main` and is not included in the v0.1.0 downloads yet. See the [AirPods setup guide](docs/USAGE.md#airpods-pro-batteries) or build from source below.
+AirPods battery support is included in the **v0.1.1 installer and portable ZIP**. See the [AirPods setup guide](docs/USAGE.md#airpods-pro-batteries). Apple's **A3122** code identifies the AirPods Pro 3 charging case; **A3939** identifies Soundcore Life P3.
 
 ![AirPods Pro 3 battery panel with separate left, right and case estimates in SoundCity's dark theme](docs/images/airpods-batteries.png)
 

@@ -78,7 +78,7 @@ Solo Buds model codes are A3150/A3151/A3152. The referenced AutoEq URL points to
 
 ## AirPods Pro batteries
 
-Apple's identification page lists A3063/A3064/A3065 for AirPods Pro 3. Pro 1 and Pro 2 have separate profiles. The app accepts explicit generation names or a saved model selection for renamed headphones. Generic “AirPods Pro” is ambiguous and is not inferred as a generation.
+[Apple's identification page](https://support.apple.com/en-gb/109525) lists A3063/A3064/A3065 for AirPods Pro 3 earbuds and A3122 for their MagSafe charging case. These printed model codes are distinct from BLE product IDs; A3939 belongs to Soundcore Life P3. Pro 1 and Pro 2 have separate profiles. The app accepts explicit generation names or a saved model selection for renamed headphones. Generic “AirPods Pro” is ambiguous and is not inferred as a generation.
 
 SoundCity passively reads Apple manufacturer data (`0x004C`), Continuity proximity type `0x07`, payload length 25 and paired-status version `0x01`. Verified model IDs are `0x200E` (Pro 1), `0x2014` / `0x2024` (Pro 2 Lightning / USB-C) and `0x2027` (Pro 3). No other product uses this decoder. Batteries are approximate 10% steps; reserved values stay unavailable, including their charging flags. Left/right battery and charging assignments follow the broadcasting-bud bit. Payload lengths and TLV boundaries are validated; no encrypted fields are interpreted.
 

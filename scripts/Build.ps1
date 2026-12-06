@@ -19,9 +19,18 @@ if ($LASTEXITCODE -ne 0) { throw 'SoundCity build failed.' }
 if ($Publish) {
     Copy-Item -LiteralPath (Join-Path $taskRoot 'LICENSE.txt') -Destination (Join-Path $OutputDirectory 'LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $taskRoot 'README.md') -Destination (Join-Path $OutputDirectory 'README.md')
-    $taskDocs = Join-Path $OutputDirectory 'docs'
-    New-Item -ItemType Directory -Path $taskDocs -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $taskRoot 'docs\DEVICE-SUPPORT.md') -Destination (Join-Path $taskDocs 'DEVICE-SUPPORT.md')
+    # Explicit public-document allowlist keeps local captures and diagnostics out.
+    $publicDocuments = @(
+        'docs\DEVICE-SUPPORT.md', 'docs\USAGE.md', 'docs\RELEASING.md',
+        'docs\images\README.md', 'assets\soundcity-logo.svg',
+        'docs\images\soundcity-desktop.png', 'docs\images\equaliser-dials.png',
+        'docs\images\equaliser-sliders.png', 'docs\images\airpods-batteries.png'
+    )
+    foreach ($document in $publicDocuments) {
+        $destination = Join-Path $OutputDirectory $document
+        New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $taskRoot $document) -Destination $destination
+    }
     $sourcePath = Join-Path $OutputDirectory 'tools\OpenSCQ30-v2.13.0-source.zip'
     if (!(Test-Path -LiteralPath $sourcePath)) {
         Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/Oppzippy/OpenSCQ30/archive/refs/tags/v2.13.0.zip' -OutFile $sourcePath
