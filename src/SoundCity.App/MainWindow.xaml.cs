@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly SoundcoreBackend backend;
     private readonly UgreenBackend ugreen = new();
     private readonly ParrotBackend parrot = new();
+    private AirPodsStatusPanel? airPodsPanel;
     private readonly OpenScq30Runner runner;
     private readonly bool demo;
     private readonly ControlViewPreferences controlViews;
@@ -65,7 +66,9 @@ public partial class MainWindow : Window
         menu.Items.Add("Refresh devices", null, (_, _) => Dispatcher.Invoke(() => ScanClick(this, new RoutedEventArgs())));
         menu.Items.Add("Exit", null, (_, _) => Dispatcher.Invoke(Close));
         tray.ContextMenuStrip = menu;
-        Closed += (_, _) => { operation?.Cancel(); tray.Dispose(); menu.Dispose(); trayIcon.Dispose(); };
+        Closed += (_, _) => { operation?.Cancel(); airPodsPanel?.Dispose(); tray.Dispose(); menu.Dispose(); trayIcon.Dispose(); };
+        IsVisibleChanged += (_, _) => { if (!IsVisible) airPodsPanel?.StopListening(); };
+        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) airPodsPanel?.StopListening(); };
         Loaded += async (_, _) =>
         {
             await RunAsync("Finding your paired headphones…", DiscoverAsync);
@@ -92,13 +95,15 @@ public partial class MainWindow : Window
         Headphone? playing = null;
         if (!demo) { try { playing = WindowsAudio.DefaultHeadphone(DevicesList.Items.Cast<Headphone>(), WindowsAudio.ReadOutputs()); } catch { /* Device discovery remains usable if Core Audio is unavailable. */ } }
         DevicesList.SelectedItem = DevicesList.Items.Cast<Headphone>().FirstOrDefault(d => d.Address == previous) ?? playing ?? DevicesList.Items.Cast<Headphone>().FirstOrDefault();
-        if (Selected is null) ShowMessage("No matching headphones found", "Pair your headphones in Windows Bluetooth settings, then refresh devices. SoundCity recognizes Liberty 4 Pro, Life P3, UGREEN FitBuds, Studio Max5s, Parrot Zik 3, Beats Solo Buds and AirPods Pro 3. Use Identify headphones for a personal or shortened Bluetooth name.");
+        if (Selected is null) ShowMessage("No matching headphones found", "Pair your headphones in Windows Bluetooth settings, then refresh devices. SoundCity recognizes Liberty 4 Pro, Life P3, UGREEN FitBuds, Studio Max5s, Parrot Zik 3, Beats Solo Buds and AirPods Pro 1, 2 and 3. Use Identify headphones for a personal or shortened Bluetooth name.");
         Status.Text = $"Found {DevicesList.Items.Count} paired device(s).";
         if (Selected is { } selected) await AutoLoadAsync(selected, token);
     }
 
     private async void DeviceChanged(object sender, SelectionChangedEventArgs e)
     {
+        airPodsPanel?.Dispose();
+        airPodsPanel = null;
         settings = [];
         readAt = null;
         serviceReport = null;
@@ -122,7 +127,7 @@ public partial class MainWindow : Window
             ShowMessage(device.Profile.NeedsConfirmation ? "Confirm your model to continue" : "Your headphone controls", device.Profile.NeedsConfirmation ? "Check that your P3 is model A3939, then enable the confirmation above. This selects the correct headphone driver." : device.Connected || demo ? "Reading your listening modes, equalizer and device preferences. Changes take effect when you press Apply." : "Turn on your headphones and connect them to Windows, then refresh devices to load listening modes, EQ and other supported settings.");
         else
         {
-            CategoryPicker.ItemsSource = new[] { new CategoryChoice("all", "Support & audio"), new CategoryChoice("windowsEqualizer", "Windows equaliser"), new CategoryChoice("windowsBoost", "Volume boost") };
+            CategoryPicker.ItemsSource = new[] { new CategoryChoice("all", AirPodsProtocol.Supports(device.Profile) ? "AirPods batteries & audio" : "Support & audio"), new CategoryChoice("windowsEqualizer", "Windows equaliser"), new CategoryChoice("windowsBoost", "Volume boost") };
             CategoryPicker.SelectedIndex = 0;
             FilterBar.Visibility = Visibility.Visible;
             ShowPendingControls(device);
@@ -142,8 +147,13 @@ public partial class MainWindow : Window
             RenderWindowsAudio();
             if (!device.Profile.HasControls)
             {
+                if (AirPodsProtocol.Supports(device.Profile))
+                    CategoryPicker.SelectedItem = CategoryPicker.Items.Cast<CategoryChoice>().First(c => c.Id == "all");
                 RenderSettings();
-                Status.Text = "Windows audio controls refreshed. See the support details for this model.";
+                airPodsPanel?.StartListening();
+                Status.Text = AirPodsProtocol.Supports(device.Profile)
+                    ? "Listening for nearby AirPods batteries. Choose a signal in the battery panel; no headphone settings were changed."
+                    : "Windows audio controls refreshed. See the support details for this model.";
                 return;
             }
             if (!demo && device.Profile.BackendModel is not null) await backend.RegisterAsync(device, confirmed, token);
@@ -443,13 +453,18 @@ public partial class MainWindow : Window
     {
         ControlsPanel.Children.Clear();
         AudioPanel.Visibility = Visibility.Visible;
+        if (!demo && AirPodsProtocol.Supports(device.Profile))
+        {
+            airPodsPanel ??= new AirPodsStatusPanel(device.Profile);
+            ControlsPanel.Children.Add(airPodsPanel);
+        }
         var content = new StackPanel();
         content.Children.Add(new TextBlock { Text = "WINDOWS AUDIO SUPPORT", FontSize = 10, Foreground = Theme("Accent"), FontWeight = FontWeights.SemiBold });
         content.Children.Add(new TextBlock { Text = device.Connected ? "Your listening controls" : "Ready when you connect", FontSize = 21, FontWeight = FontWeights.SemiBold, Margin = new(0, 9, 0, 10) });
         var description = device.Profile.Id switch
         {
             "solobuds" => "Solo Buds support Windows volume and mute here. They do not have active noise cancellation or transparency. Battery and button preferences are not available in SoundCity yet. The Studio Buds AutoEq profile is for a different model and is not applied to Solo Buds.",
-            "airpodspro3" => "AirPods Pro 3 support Windows volume and mute here. Noise cancellation, Adaptive Audio, ear detection and individual battery levels are not integrated yet; use your iPhone or the headphone controls. Advanced Windows controls require a separate Apple-protocol driver integration.",
+            "airpodspro1" or "airpodspro2" or "airpodspro3" => "Use Windows volume, mute, equaliser and boost for this output. The battery panel reads nearby AirPods broadcasts without an extra driver. Noise cancellation and other Apple settings are still managed on your iPhone or with the headphone controls; SoundCity does not install an Apple driver or change Windows security settings.",
             _ => $"SoundCity recognizes your {device.Profile.Name}. Windows volume and mute are available for its connected output. Onboard EQ, listening modes and button settings still need exact-model protocol support."
         };
         content.Children.Add(new TextBlock { Text = description, Foreground = Theme("Muted"), LineHeight = 23 });

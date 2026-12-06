@@ -19,6 +19,16 @@ never starts Bluetooth discovery and never invokes Apply. Only the engine's demo
 device is queried. It writes three PNGs here and removes its unique temporary data.
 An optional output-directory argument can be passed after `--`.
 
+Render the AirPods battery panel separately using a fake scanner (no Bluetooth access):
+
+```powershell
+dotnet run --project tools/ReadmeImages -c Release -- --airpods
+```
+
+This produces `airpods-batteries.png` and a narrower layout check in
+`airpods-batteries-narrow.png`. Both carry a visible simulated-data label. Battery
+values are illustrative; neither image validates physical headphone support.
+
 Review every rendered image for layout, clipped text, demo labels and personal
 data before publishing it. Keep image files free of EXIF or text metadata.
 Do not replace the images with captures of personal Bluetooth names or profiles.

@@ -16,7 +16,8 @@ internal static class NewDeviceChecks
         check(DeviceCatalog.Match(" Parrot Zik 3.0 ") == DeviceCatalog.Zik3 && DeviceCatalog.Zik3.Backend == HeadphoneBackend.Parrot, "Zik 3 names route only to Parrot");
         check(DeviceCatalog.Match("Beats Solo Buds") == DeviceCatalog.SoloBuds && !DeviceCatalog.SoloBuds.HasControls, "Solo Buds exposes Windows audio without vendor commands");
         check(DeviceCatalog.Match("AirPods Pro 3") == DeviceCatalog.AirPodsPro3 && !DeviceCatalog.AirPodsPro3.HasControls, "AirPods Pro 3 exposes Windows audio without substituting a protocol");
-        foreach (var name in new[] { "Parrot Zik", "Parrot Zik 2.0", "AirPods Pro", "AirPods Pro 2", "AirPods 3", "Listener's AirPods Pro", "Beats Studio Buds", "Beats Solo 3" })
+        check(DeviceCatalog.Match("AirPods Pro 2") == DeviceCatalog.AirPodsPro2 && DeviceCatalog.Match("AirPods Pro 1") == DeviceCatalog.AirPodsPro1, "Explicit AirPods generations have separate battery profiles");
+        foreach (var name in new[] { "Parrot Zik", "Parrot Zik 2.0", "AirPods Pro", "AirPods 3", "Listener's AirPods Pro", "Beats Studio Buds", "Beats Solo 3" })
             check(DeviceCatalog.Match(name) is null, "No model inference for " + name);
         var folder = Path.Combine(Path.GetTempPath(), "SoundCity-model-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);

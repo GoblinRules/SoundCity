@@ -20,6 +20,36 @@ A device appearing in the sidebar does not mean all phone-app features are avail
 If a vendor connection fails, close the phone's control app and try again; some
 headphones allow only one control client at a time.
 
+## AirPods Pro batteries
+
+AirPods Pro 1, Pro 2 (Lightning or USB-C) and Pro 3 have a battery panel. Use
+**Identify headphones** to select the exact generation if Windows shows a personal
+name or just “AirPods Pro”. This feature is on `main`; the v0.1.0 installer predates it.
+
+1. Select the AirPods in the sidebar and open **AirPods batteries & audio**.
+2. Open the charging case near the PC. Start or refresh battery listening if paused.
+3. Choose a nearby signal in the panel. Check its readings against your iPhone;
+   broadcasts do not identify their owner, even when only one signal is present.
+4. Read the separate **Left**, **Right** and **Case** battery estimates and charging
+   labels. Percentages are approximate, in 10% steps. “Unavailable” is not 0%.
+
+SoundCity never assigns a signal just because it is strongest or has the right
+model. Two nearby pairs remain separate. A changed Bluetooth address or a reading
+older than 30 seconds clears the selection; choose a fresh signal again. Case
+battery may be absent while the lid is closed. A signal can disappear even while
+Windows audio is still connected.
+
+Listening sends no headphone commands and runs for up to one minute. Pause it at
+any time; leaving the panel, minimising, hiding or closing SoundCity stops it.
+Readings and private BLE addresses are not saved or exported. If no signal appears,
+check Bluetooth is on, move the open case closer and retry; adapter/firmware
+behaviour varies. Battery readings do not verify the selected Windows audio output.
+
+Use the iPhone or AirPods' own controls for noise cancellation, Transparency and
+other Apple settings. No Apple driver installation or Windows security changes
+are needed for SoundCity's battery panel. Windows volume/mute and optional APO EQ
+and boost work independently.
+
 ## Adjusting the sound
 
 The category picker and search field filter the available controls. Edit a value,

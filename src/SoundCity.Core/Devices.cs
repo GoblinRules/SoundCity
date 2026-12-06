@@ -23,8 +23,10 @@ public static class DeviceCatalog
     public static readonly DeviceProfile Max5s = new("max5s", "Studio Max5s", "UGREEN", "HP208", null);
     public static readonly DeviceProfile Zik3 = new("zik3", "Zik 3", "Parrot", "Zik 3", null);
     public static readonly DeviceProfile SoloBuds = new("solobuds", "Solo Buds", "Beats", "A3150 / A3151 / A3152", null);
+    public static readonly DeviceProfile AirPodsPro1 = new("airpodspro1", "AirPods Pro (1st generation)", "Apple", "A2083 / A2084", null);
+    public static readonly DeviceProfile AirPodsPro2 = new("airpodspro2", "AirPods Pro 2", "Apple", "Lightning / USB-C", null);
     public static readonly DeviceProfile AirPodsPro3 = new("airpodspro3", "AirPods Pro 3", "Apple", "A3063 / A3064 / A3065", null);
-    public static readonly DeviceProfile[] All = [Liberty4Pro, LifeP3, FitBuds, Max5s, Zik3, SoloBuds, AirPodsPro3];
+    public static readonly DeviceProfile[] All = [Liberty4Pro, LifeP3, FitBuds, Max5s, Zik3, SoloBuds, AirPodsPro1, AirPodsPro2, AirPodsPro3];
 
     public static DeviceProfile? Match(string name)
     {
@@ -38,6 +40,8 @@ public static class DeviceCatalog
             "ugreen studio max5s" or "ugreen hitune max5s" => Max5s,
             "parrot zik 3" or "parrot zik 3.0" or "zik 3" or "zik 3.0" => Zik3,
             "beats solo buds" => SoloBuds,
+            "airpods pro 1" or "airpods pro (1st generation)" => AirPodsPro1,
+            "airpods pro 2" => AirPodsPro2,
             "airpods pro 3" => AirPodsPro3,
             _ => null
         };

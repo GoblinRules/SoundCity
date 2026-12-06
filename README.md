@@ -58,6 +58,7 @@ Switch views without losing your draft. Hover and use the mouse wheel, drag a co
 ## What you can do
 
 - **Control supported headphones.** Read available listening modes, onboard EQ and device preferences. Controls depend on the exact model and firmware.
+- **Check AirPods Pro batteries.** Read nearby left, right and case battery estimates and charging state for Pro 1, 2 and 3, without an extra driver. Select the signal yourself; broadcasts do not prove ownership.
 - **Tune Windows audio.** Ten EQ bands from 31 Hz to 16 kHz, ±12 dB adjustment, numeric entry and a live gain curve.
 - **Save your own sound.** Flat, Warm, Bass lift, Vocals and Bright starting curves, plus local profiles scoped to each model.
 - **Choose your controls.** Dials and sliders share values; EQ and boost remember their view choices separately.
@@ -89,9 +90,15 @@ For a renamed device, choose **Identify headphones** and confirm its exact model
 | **UGREEN FitBuds · WS213** | Windows audio. | Vendor controls await exact-model protocol verification. |
 | **Parrot Zik 3** | Experimental noise modes, Concert Hall, saved onboard EQ on/off, head detection and auto-connect. | Simulated protocol tests pass. Physical validation pending; custom onboard EQ bands are not exposed. |
 | **Beats Solo Buds** | Windows audio. | Vendor battery/button controls are not integrated. Solo Buds have no ANC or transparency. |
-| **Apple AirPods Pro 3** | Windows audio. | Apple battery, ANC, Adaptive Audio and ear detection are not integrated; no Apple driver is installed. |
+| **Apple AirPods Pro 1 / 2 / 3** | Windows audio, plus passive BLE battery estimates and charging state for left, right and case. | Choose a nearby signal; private BLE addresses cannot be automatically linked to your paired device. Protocol tests pass; physical battery comparison pending. ANC, Adaptive Audio and ear detection remain unavailable. |
 
 Availability can change with firmware and device state. SoundCity exposes reported capabilities rather than inventing controls or battery values. See [device implementation notes](docs/DEVICE-SUPPORT.md) for protocols, model codes and outstanding validation.
+
+AirPods battery support is new on `main` and is not included in the v0.1.0 downloads yet. See the [AirPods setup guide](docs/USAGE.md#airpods-pro-batteries) or build from source below.
+
+![AirPods Pro 3 battery panel with separate left, right and case estimates in SoundCity's dark theme](docs/images/airpods-batteries.png)
+
+*Simulated battery preview of the actual interface. The example values are not live readings or evidence of a hardware test.*
 
 ## Windows EQ and volume boost
 
@@ -113,9 +120,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Start-SoundCity.ps1
 The published app is written to `artifacts/SoundCity/`. Setup downloads OpenSCQ30 **v2.13.0** and verifies pinned SHA-256 hashes for the engine and its source archive. The runtime and third-party license notices are bundled with published builds.
 
 ```powershell
-# 142 core/backend checks, using simulated devices
+# Core/backend checks, using simulated devices
 dotnet run --project tests/SoundCity.Tests -c Release -- --engine
-# 29 in-memory UI checks; no live audio or headphone writes
+# In-memory UI checks; no live audio or headphone writes
 dotnet run --project tests/SoundCity.UiTests -c Release
 ```
 

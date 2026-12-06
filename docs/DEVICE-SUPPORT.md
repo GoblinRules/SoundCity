@@ -76,11 +76,19 @@ The tests use synthetic protocol fixtures. They cover framing, fragmentation, co
 
 Solo Buds model codes are A3150/A3151/A3152. The referenced AutoEq URL points to Studio Buds, a different product. No measurement or filter from that URL is distributed or applied. Solo Buds lack active noise cancellation and transparency; the UI does not offer them. Windows volume/mute and optional Equalizer APO processing are available. Vendor battery/button communication is not implemented. Physical endpoint validation is pending.
 
-## AirPods Pro 3
+## AirPods Pro batteries
 
-Apple's identification page lists A3063/A3064/A3065 for AirPods Pro 3. The app accepts the exact name or an explicit saved model selection for a renamed pair. Generic “AirPods Pro” is ambiguous and is not inferred as generation 3.
+Apple's identification page lists A3063/A3064/A3065 for AirPods Pro 3. Pro 1 and Pro 2 have separate profiles. The app accepts explicit generation names or a saved model selection for renamed headphones. Generic “AirPods Pro” is ambiguous and is not inferred as a generation.
 
-NTPods Windows source/docs (`188e45df20259b616ce155be812086259d1a2488`) show that advanced Apple features require the AAP L2CAP channel and a kernel-mode bridge on Windows. This build includes no such driver/daemon integration. It exposes Windows audio controls and optional PC processing, with the limitations visible in the UI. No Apple packets are sent, no third-party driver is installed, and no Windows security setting changes.
+SoundCity passively reads Apple manufacturer data (`0x004C`), Continuity proximity type `0x07`, payload length 25 and paired-status version `0x01`. Verified model IDs are `0x200E` (Pro 1), `0x2014` / `0x2024` (Pro 2 Lightning / USB-C) and `0x2027` (Pro 3). No other product uses this decoder. Batteries are approximate 10% steps; reserved values stay unavailable, including their charging flags. Left/right battery and charging assignments follow the broadcasting-bud bit. Payload lengths and TLV boundaries are validated; no encrypted fields are interpreted.
+
+This layout and the Pro 3 identifier were checked against [PodPanel's protocol reader](https://github.com/fcs61/PodPanel/blob/156fa7733e5c2affeb08093b0b681a142e2200cd/src/Core/Bluetooth/ProximityPairing.cs) and [BatteryHub's AirPods driver](https://github.com/maoleng/Wireless-Device-Battery-Monitor/blob/22e3e8528f8415e656d4ef7830213a7c4ec0b594/src/drivers/airpods.cpp). SoundCity does **not** adopt their strongest-signal ownership heuristics or combine components from different sources.
+
+BLE advertisements use private, rotating addresses and do not prove which paired headphones sent them. The panel lists matching-generation signals separately and requires an explicit selection, even with one candidate. It describes readings as nearby broadcasts, never as authenticated device status. Each source expires after 30 seconds; a new address or an expired/reused address needs a new selection. Unknown components replace older values rather than borrowing values from neighbours. Observations are memory-only, capped at 32 sources, omitted from diagnostics and cleared when listening stops or the selected device changes.
+
+Listening is passive, lasts at most one minute per scan, and stops when the panel unloads, the window hides/minimises, or SoundCity closes. No GATT/RFCOMM session is opened and no setting command is sent. The synthetic tests cover both broadcasting sides, charging, unknown levels, truncation, model isolation, multiple sources, rotation, expiry and malformed data. A physical comparison against an iPhone is still pending for each generation.
+
+[NTPods Windows source/docs](https://github.com/arctumn/ntpods/tree/188e45df20259b616ce155be812086259d1a2488/windows) show that advanced Apple features require the AAP L2CAP channel and a kernel-mode bridge on Windows. Its current installer requires Test Mode and disabling Secure Boot. SoundCity does not bundle or install that integration or change security settings. ANC, Transparency, Adaptive Audio, ear detection, conversation awareness, heart-rate monitoring, hearing assistance and firmware management are not implemented. Windows volume/mute and optional APO EQ/boost remain available independently of battery broadcasts.
 
 ## Windows EQ and boost
 
@@ -94,4 +102,4 @@ Equalizer APO must be installed and enabled for the endpoint. Configuration pres
 - Validate Max5s setting changes one at a time against the official phone app.
 - Verify FitBuds' exact protocol before enabling vendor writes.
 - Pair Zik 3 over Bluetooth and compare battery, noise mode and Concert Hall state with the phone app before testing one reversible change at a time.
-- Verify exact Windows endpoint matching on Solo Buds and AirPods Pro 3. Advanced Apple controls still require a separate driver integration and are not included.
+- Verify exact Windows endpoint matching on Solo Buds and AirPods Pro. Compare each AirPods battery/charging reading with an iPhone, test case closure and address rotation, and confirm two nearby pairs remain separate. Advanced Apple controls still require a separate driver integration and are not included.

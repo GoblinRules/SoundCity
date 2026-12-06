@@ -18,6 +18,7 @@ JsonElement Json(string value) => JsonDocument.Parse(value).RootElement.Clone();
 
 await NewDeviceChecks.RunAsync(Check);
 AudioSetupChecks.Run(Check);
+AirPodsChecks.Run(Check);
 
 Check(DeviceCatalog.Match("soundcore Liberty 4 Pro") == DeviceCatalog.Liberty4Pro, "Exact Liberty 4 Pro mapping");
 Check(DeviceCatalog.Match("Soundcore  P3") == DeviceCatalog.LifeP3, "P3 name normalization");
@@ -236,6 +237,18 @@ if (args.Contains("--audio-read"))
     var outputs = WindowsAudio.ReadOutputs();
     Check(outputs.Count > 0 && outputs.All(o => o.Volume >= 0 && o.Volume <= 100), "Live Windows output volumes are readable");
     foreach (var output in outputs) Console.WriteLine($"AUDIO: {output.Name} | {output.Volume}% | muted={output.Muted} | default={output.IsDefault}");
+}
+
+if (args.Contains("--airpods-scan"))
+{
+    // Opt-in passive adapter smoke check; no names, addresses or battery values are logged.
+    using var scanner = new AirPodsScanner(DeviceCatalog.AirPodsPro3);
+    scanner.Start();
+    await Task.Delay(TimeSpan.FromSeconds(8));
+    var state = scanner.Read();
+    Console.WriteLine($"AIRPODS SCAN: running={state.Running}, matching signals={state.Signals.Count}, error={state.Error ?? "none"}");
+    scanner.Stop();
+    Check(!scanner.Read().Running && scanner.Read().Signals.Count == 0, "Live passive AirPods scanner stops and forgets its session");
 }
 
 if (args.Contains("--ugreen-sdp"))

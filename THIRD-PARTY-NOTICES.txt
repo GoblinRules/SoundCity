@@ -67,5 +67,16 @@ https://github.com/arctumn/ntpods/tree/main/windows
   Revision 188e45df20259b616ce155be812086259d1a2488; Windows AAP transport
   research only. No NTPods driver, daemon or Apple command implementation bundled.
 
+AirPods BLE interoperability references:
+https://github.com/fcs61/PodPanel
+  fcs61 and contributors; GPL-3.0. Revision:
+  156fa7733e5c2affeb08093b0b681a142e2200cd, ProximityPairing.cs.
+https://github.com/maoleng/Wireless-Device-Battery-Monitor
+  Revision 22e3e8528f8415e656d4ef7830213a7c4ec0b594, src/drivers/airpods.cpp.
+These sources were consulted for Apple manufacturer-data framing, model IDs,
+battery nibbles and charging-bit assignments. SoundCity's C# parser and scanner
+are an original implementation under GPL-3.0-only. No upstream binaries,
+private captures, encrypted payloads or ownership-matching heuristics are bundled.
+
 Product names belong to their respective owners. SoundCity is independent
 of Soundcore, Anker, Ugreen, Parrot, Beats and Apple. Vendor artwork is not bundled.

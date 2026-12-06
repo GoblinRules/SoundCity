@@ -60,6 +60,7 @@ internal static class Program
         dial.IsEnabled = true; range.SetValue(0);
         Wheel(dial, 120); Check(dial.Value == 0.1, "Windows EQ wheel retains tenth-decibel precision");
         CheckViews();
+        AirPodsUiChecks.Run(Check);
     }
 
     private static void CheckViews()

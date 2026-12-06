@@ -23,6 +23,11 @@ internal static class Program
     private static void Main(string[] args)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        if (args.Length > 0 && args[0] == "--airpods")
+        {
+            AirPodsImages.Render(args.Length > 1 ? args[1] : Path.Combine(Environment.CurrentDirectory, "docs", "images"));
+            return;
+        }
         var root = new DirectoryInfo(Environment.CurrentDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "Directory.Build.props"))) root = root.Parent;
         if (root is null) throw new InvalidOperationException("Run from the SoundCity checkout.");

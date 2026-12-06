@@ -4,6 +4,9 @@ Requirements: Windows, .NET 10 SDK and Inno Setup 6.7 or newer. The application
 version is set once in `Directory.Build.props`. The release is a self-contained
 x64 build; end users do not need a .NET SDK or runtime installation.
 
+`main` may carry a `-dev` version between releases. Set a numeric release version
+in `Directory.Build.props` and update its release notes before packaging a public release.
+
 Run from the repository root:
 
 ```powershell
