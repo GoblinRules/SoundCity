@@ -12,13 +12,27 @@ namespace SoundCity.Core;
 public static class ParrotProtocol
 {
     public static readonly Guid ServiceId = new("8b6814d3-6ce7-4498-9700-9312c1711f64");
-    public static byte[] Request(string path, string? argument = null)
+    public static byte[] Request(string path, string? argument = null, string? action = null)
     {
         if (!path.StartsWith("/api/", StringComparison.Ordinal) || path.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '/' or '_')))
             throw new ArgumentException("Invalid Parrot resource path.");
         if (argument?.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '&' or '=' or '-')) == true)
             throw new ArgumentException("Invalid Parrot setting argument.");
-        var body = Encoding.ASCII.GetBytes(argument is null ? $"GET {path}/get" : $"SET {path}/set?arg={argument}");
+        string command;
+        if (action is "enable" or "disable")
+        {
+            if (argument is not null) throw new ArgumentException("Parrot enable/disable actions do not take an argument.");
+            command = $"SET {path}/{action}";
+        }
+        else if (action is null or "get" or "set")
+        {
+            command = argument is null ? $"GET {path}/get" : $"SET {path}/set?arg={argument}";
+        }
+        else
+        {
+            throw new ArgumentException("Invalid Parrot command action.");
+        }
+        var body = Encoding.ASCII.GetBytes(command);
         if (body.Length > 1024) throw new ArgumentException("Parrot request is too large.");
         var frame = new byte[body.Length + 3];
         BinaryPrimitives.WriteUInt16BigEndian(frame, (ushort)frame.Length);
@@ -41,6 +55,9 @@ public static class ParrotProtocol
     }
 
     public static XElement ParseResponse(byte[] frame, string expectedPath, bool write = false)
+        => ParseResponse(frame, expectedPath, write ? "set" : "get");
+
+    public static XElement ParseResponse(byte[] frame, string expectedPath, string expectedAction)
     {
         if (frame.Length < 8 || BinaryPrimitives.ReadUInt16BigEndian(frame) != frame.Length || frame[2] != 0x80)
             throw new IOException("Invalid Parrot response frame.");
@@ -50,7 +67,7 @@ public static class ParrotProtocol
         using var xml = XmlReader.Create(data, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 16384 });
         var root = XElement.Load(xml);
         if (root.Name == "notify") return root;
-        if (root.Name != "answer" || (string?)root.Attribute("path") != expectedPath + (write ? "/set" : "/get"))
+        if (root.Name != "answer" || (string?)root.Attribute("path") != $"{expectedPath}/{expectedAction}")
             throw new IOException("The Parrot response did not match the requested setting.");
         var error = (string?)root.Attribute("error");
         if (error is not (null or "false" or "0")) throw new ParrotRequestRejectedException(expectedPath);
@@ -106,15 +123,19 @@ internal sealed class ParrotTransport : IDisposable
         }
     }
 
-    public async Task<XElement> RequestAsync(string path, string? argument, CancellationToken token)
+    public Task<XElement> RequestAsync(string path, string? argument, CancellationToken token)
+        => RequestAsync(path, argument, action: null, token);
+
+    public async Task<XElement> RequestAsync(string path, string? argument, string? action, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
-        await output.WriteAsync(ParrotProtocol.Request(path, argument), timeout.Token);
+        await output.WriteAsync(ParrotProtocol.Request(path, argument, action), timeout.Token);
         await output.FlushAsync(timeout.Token);
+        var expectedAction = action is "enable" or "disable" ? action : argument is not null ? "set" : "get";
         for (var count = 0; count < 32; count++)
         {
-            var response = ParrotProtocol.ParseResponse(await ParrotProtocol.ReadFrameAsync(input, timeout.Token), path, argument is not null);
+            var response = ParrotProtocol.ParseResponse(await ParrotProtocol.ReadFrameAsync(input, timeout.Token), path, expectedAction);
             if (response.Name == "answer") return response;
         }
         throw new IOException("Too many Parrot notifications arrived without a matching response. Refresh controls.");

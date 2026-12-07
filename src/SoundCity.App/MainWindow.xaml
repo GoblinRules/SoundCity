@@ -35,6 +35,18 @@
      </DataTemplate></ListBox.ItemTemplate>
     </ListBox>
     <StackPanel Grid.Row="3">
+     <Border x:Name="BridgeSidebarCard" Visibility="Collapsed" Background="{StaticResource Surface}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,12,0,0"
+             AutomationProperties.AutomationId="SidebarBridgeCard">
+      <StackPanel>
+       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Ellipse x:Name="BridgeSidebarDot" Width="6" Height="6" Fill="{StaticResource Accent}" Margin="0,0,7,0" VerticalAlignment="Center"/>
+        <TextBlock x:Name="BridgeSidebarTitle" Text="AIRPODS BRIDGE ACTIVE" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Accent}" VerticalAlignment="Center"/>
+       </StackPanel>
+       <TextBlock x:Name="BridgeSidebarDetail" Text="Non-Apple calls pass through untouched." FontSize="10" Foreground="{StaticResource Muted}" Margin="0,4,0,8" LineHeight="15"/>
+       <Button x:Name="SidebarRestoreBluetoothButton" Content="Restore native Bluetooth" Style="{StaticResource Ghost}" FontSize="11" MinHeight="28" Padding="9,4" HorizontalContentAlignment="Left"
+               Click="SidebarRestoreBluetoothClick" AutomationProperties.AutomationId="SidebarRestoreBluetoothButton"/>
+      </StackPanel>
+     </Border>
      <Border Height="1" Background="{StaticResource Stroke}" Margin="0,18,0,13"/>
      <Button x:Name="IdentifyButton" Content="Identify headphones" Click="IdentifyClick" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left"/>
      <Button Content="Bluetooth settings  ↗" Click="BluetoothClick" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left"/>

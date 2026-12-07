@@ -735,11 +735,12 @@ internal sealed class RadioLink : IDisposable
         }
     }
 
-    // While a call audio link is up and Windows sends nothing out (only recording, nothing playing), the AirPods hang up
+    // While a call audio link is up and Windows sends nothing out (only recording, nothing playing), AirPods hang up
     // after ~3 s. Each SCO packet that comes in is answered with a silent one of the same size until Windows sends.
+    // Non-Apple headsets (UGREEN, Soundcore, Parrot, etc.) do not want synthetic packets injected into their SCO pipe.
     private void FeedSilence(Urb inUrb, IsoResult result)
     {
-        if (_windowsSendsOut || !_isoLock.TryEnter())
+        if (_windowsSendsOut || !_hci.IsAppleCallAudioActive || !_isoLock.TryEnter())
         {
             return;
         }

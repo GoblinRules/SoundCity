@@ -16,6 +16,33 @@ internal static class BluetoothRegistry
     private const ushort L2capUuid = 0x0100;
     private const ushort RfcommUuid = 0x0003;
     private const ushort AapPsm = 0x1001;
+    private const int AppleBluetoothVid = 0x004C;
+
+    /// <summary>
+    /// Whether the paired device is an Apple AirPods/Beats audio device (offers AAP PSM 0x1001 in cached SDP records
+    /// or reports Apple Bluetooth SIG VID 0x004C with an AirPods/Beats PID in 0x2000..0x20FF).
+    /// </summary>
+    public static bool IsAirPodsDevice(ulong device)
+    {
+        if (ReadServices(device).Aap)
+        {
+            return true;
+        }
+        try
+        {
+            using RegistryKey? key = Registry.LocalMachine.OpenSubKey($@"{Devices}\{device:x12}");
+            if (key?.GetValue("VID") is int vid && vid == AppleBluetoothVid
+                && key.GetValue("PID") is int pid && pid is >= 0x2000 and <= 0x20FF)
+            {
+                return true;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            Log.Warn("hfp", $"{device:X12}: device VID/PID not readable: {e.Message}");
+        }
+        return false;
+    }
 
     /// <summary>
     /// Whether Windows has the device's Hands-Free service enabled on <paramref name="radio"/>, however it was set (SoundCity

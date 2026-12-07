@@ -77,6 +77,7 @@ public static class Labels
     public static string Humanize(string value)
     {
         if (value.StartsWith("ancButton", StringComparison.Ordinal)) return "ANC button " + Humanize(value[9..]).ToLowerInvariant();
+        if (value == "ancPhoneMode") return "ANC during phone calls";
         if (value == "equalizerPreset") return "EQ preset";
         var text = Regex.Replace(value, "([a-z0-9])([A-Z])", "$1 $2");
         text = Regex.Replace(text, "([A-Z])([A-Z][a-z])", "$1 $2");

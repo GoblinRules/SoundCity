@@ -572,7 +572,7 @@ internal sealed unsafe partial class IsoPipe
         return (long)(time / 10_000);
     }
 
-    // Cut short while closing.
+    // Cut short while closing. Sleeps while more than 2 ms remain, then yields/spins for sub-ms frame pacing.
     private void WaitForFrame(long frame)
     {
         while (!_closing)
@@ -582,7 +582,15 @@ internal sealed unsafe partial class IsoPipe
             {
                 return;
             }
-            Thread.Sleep((int)Math.Min(ms, 50));
+            if (ms > 2)
+            {
+                Thread.Sleep((int)Math.Min(ms - 1, 50));
+            }
+            else
+            {
+                Thread.Yield();
+                Thread.SpinWait(64);
+            }
         }
     }
 

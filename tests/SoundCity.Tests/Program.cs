@@ -21,9 +21,19 @@ AudioSetupChecks.Run(Check);
 AirPodsChecks.Run(Check);
 
 Check(DeviceCatalog.Match("soundcore Liberty 4 Pro") == DeviceCatalog.Liberty4Pro, "Exact Liberty 4 Pro mapping");
+Check(DeviceCatalog.Match("soundcore Liberty 4") == DeviceCatalog.Liberty4 && DeviceCatalog.Liberty4.BackendModel == "SoundcoreA3953", "Exact Liberty 4 mapping");
+Check(DeviceCatalog.Match("soundcore Liberty 4 NC") == DeviceCatalog.Liberty4Nc && DeviceCatalog.Liberty4Nc.BackendModel == "SoundcoreA3947", "Exact Liberty 4 NC mapping");
+Check(DeviceCatalog.Match("Soundcore Liberty 5") == DeviceCatalog.Liberty5 && DeviceCatalog.Liberty5.BackendModel == "SoundcoreA3957", "Exact Liberty 5 mapping");
+Check(DeviceCatalog.Match("Soundcore Space One Pro") == DeviceCatalog.SpaceOnePro && DeviceCatalog.Match("Soundcore Space Q45") == DeviceCatalog.SpaceQ45, "Space series Soundcore models map cleanly");
+Check(DeviceCatalog.Match("Soundcore Life Q30") == DeviceCatalog.LifeQ30 && DeviceCatalog.Match("Soundcore Q20i") == DeviceCatalog.Q20i, "Q-series Soundcore models map cleanly");
+Check(DeviceCatalog.Match("Soundcore R50i NC") == DeviceCatalog.P30i && DeviceCatalog.Match("Soundcore P25i") == DeviceCatalog.P20i, "Aliased Soundcore regional models map cleanly");
+Check(DeviceCatalog.Match("Soundcore Sleep A30") == DeviceCatalog.SleepA30 && DeviceCatalog.Match("Soundcore Motion+") == DeviceCatalog.MotionPlus, "Sleep A30 and Motion+ map cleanly");
+Check(DeviceCatalog.All.Count(p => p.Backend == HeadphoneBackend.Soundcore) == 40 && DeviceCatalog.All.Select(p => p.Id).Distinct().Count() == DeviceCatalog.All.Length, "All 40 verified OpenSCQ30 Soundcore models are registered with unique IDs");
 Check(DeviceCatalog.Match("Soundcore  P3") == DeviceCatalog.LifeP3, "P3 name normalization");
-foreach (var name in new[] { "soundcore Liberty 4", "soundcore Liberty 4 NC", "Soundcore P3i", "UGREEN HiTune Max5c", "UGREEN Studio Pro", "Other FitBuds" })
+foreach (var name in new[] { "Soundcore Liberty 4 SE", "Soundcore P3i", "Soundcore Life P2", "UGREEN HiTune Max5c", "UGREEN Studio Pro", "Other FitBuds" })
     Check(DeviceCatalog.Match(name) is null, "Reject lookalike: " + name);
+Check(new Headphone("UGREEN FitBuds", 1, "test", true, DeviceCatalog.FitBuds, WindowsBatteryPercent: 84).ConnectionLabel == "Connected · 84% battery", "Connected headphones show live Windows HFP battery when available");
+Check(new Headphone("UGREEN FitBuds", 1, "test", false, DeviceCatalog.FitBuds, WindowsBatteryPercent: null).ConnectionLabel == "Paired · not connected", "Disconnected headphones keep clean paired label");
 Check(DeviceCatalog.FormatAddress(0x0123456789AB) == "01:23:45:67:89:AB", "Address preserves leading zero");
 var max5sAudio = new Headphone("UGREEN Studio Max5s", 1, "test", true, DeviceCatalog.Max5s);
 Check(WindowsAudio.Matches("Headphones (UGREEN Studio Max5s)", max5sAudio), "Windows endpoint matches complete paired name");

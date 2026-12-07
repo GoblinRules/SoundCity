@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly UgreenBackend ugreen = new();
     private readonly ParrotBackend parrot = new();
     private AirPodsStatusPanel? airPodsPanel;
+    private HeadphoneSmartControlsPanel? smartPanel;
     private readonly OpenScq30Runner runner;
     private readonly bool demo;
     private readonly ControlViewPreferences controlViews;
@@ -71,6 +72,7 @@ public partial class MainWindow : Window
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) airPodsPanel?.PauseIfIdleInBackground(); };
         Loaded += async (_, _) =>
         {
+            if (!demo) _ = RefreshSidebarBridgeStatusAsync();
             if (startInTray) return;
             await RunAsync("Finding your paired headphones…", DiscoverAsync);
             if (openWindowsEqualizer && Selected is not null)
@@ -96,7 +98,8 @@ public partial class MainWindow : Window
         Headphone? playing = null;
         if (!demo) { try { playing = WindowsAudio.DefaultHeadphone(DevicesList.Items.Cast<Headphone>(), WindowsAudio.ReadOutputs()); } catch { /* Device discovery remains usable if Core Audio is unavailable. */ } }
         DevicesList.SelectedItem = DevicesList.Items.Cast<Headphone>().FirstOrDefault(d => d.Address == previous) ?? playing ?? DevicesList.Items.Cast<Headphone>().FirstOrDefault();
-        if (Selected is null) ShowMessage("No matching headphones found", "Pair your headphones in Windows Bluetooth settings, then refresh devices. SoundCity recognizes Liberty 4 Pro, Life P3, UGREEN FitBuds, Studio Max5s, Parrot Zik 3, Beats Solo Buds and AirPods Pro 1, 2 and 3. Use Identify headphones for a personal or shortened Bluetooth name.");
+        if (Selected is null) ShowMessage("No matching headphones found", "Pair your headphones in Windows Bluetooth settings, then refresh devices. SoundCity supports 40 Soundcore models (Liberty, Space, Life, P-series, Q-series, Sport, Sleep & Motion+), UGREEN FitBuds & Studio Max5s, Parrot Zik 3, Beats Solo Buds, and AirPods Pro 1, 2 & 3. Use Identify headphones for a custom Bluetooth name.");
+        if (!demo) _ = RefreshSidebarBridgeStatusAsync();
         Status.Text = $"Found {DevicesList.Items.Count} paired device(s).";
         if (Selected is { } selected) await AutoLoadAsync(selected, token);
     }
@@ -107,6 +110,7 @@ public partial class MainWindow : Window
         DisposeAirPodsNativePanel();
         airPodsPanel?.Dispose();
         airPodsPanel = null;
+        smartPanel = null;
         tray.Text = "SoundCity";
         settings = [];
         readAt = null;
@@ -126,6 +130,13 @@ public partial class MainWindow : Window
         DeviceSubtitle.Text = demo ? "Simulated device · no real headphones are controlled" : $"{device.Profile.Brand} · {device.Profile.ModelCode} · {device.ConnectionLabel}";
         if (!demo && device.Profile == DeviceCatalog.Zik3) DeviceSubtitle.Text += " · Experimental controls";
         ConnectionBadge.Text = demo ? "DEMO SESSION" : device.Connected ? "CONNECTED TO WINDOWS" : "PAIRED DEVICE";
+        if (!demo && device.WindowsBatteryPercent is { } winPct && !AirPodsProtocol.Supports(device.Profile))
+        {
+            BatterySummary.Text = $"Battery: {winPct}% (Windows)";
+            BatterySummary.Visibility = Visibility.Visible;
+            var trayBattery = $"SoundCity · {device.Profile.Name} {winPct}%";
+            tray.Text = trayBattery.Length <= 63 ? trayBattery : trayBattery[..63];
+        }
         RenderWindowsAudio();
         if (device.Profile.HasControls)
             ShowMessage(device.Profile.NeedsConfirmation ? "Confirm your model to continue" : "Your headphone controls", device.Profile.NeedsConfirmation ? "Check that your P3 is model A3939, then enable the confirmation above. This selects the correct headphone driver." : device.Connected || demo ? "Reading your listening modes, equalizer and device preferences. Changes take effect when you press Apply." : "Turn on your headphones and connect them to Windows, then refresh devices to load listening modes, EQ and other supported settings.");
@@ -198,8 +209,24 @@ public partial class MainWindow : Window
             _ => throw new InvalidOperationException("This model uses Windows audio controls only.")
         };
         readAt = DateTimeOffset.Now;
-        BatterySummary.Text = string.Join("     ·     ", settings.Where(s => s.Id.Contains("BatteryLevel", StringComparison.OrdinalIgnoreCase)).Select(s => $"{s.Label}: {BatteryText(s.CurrentText)}"));
-        BatterySummary.Visibility = string.IsNullOrEmpty(BatterySummary.Text) ? Visibility.Collapsed : Visibility.Visible;
+        var vendorBattery = string.Join("     ·     ", settings.Where(s => s.Id.Contains("BatteryLevel", StringComparison.OrdinalIgnoreCase)).Select(s => $"{s.Label}: {BatteryText(s.CurrentText)}"));
+        if (!string.IsNullOrEmpty(vendorBattery))
+        {
+            BatterySummary.Text = vendorBattery;
+            BatterySummary.Visibility = Visibility.Visible;
+            var traySummary = $"SoundCity · {device.Profile.Name} · {vendorBattery.Replace("     ·     ", " ")}";
+            tray.Text = traySummary.Length <= 63 ? traySummary : traySummary[..63];
+        }
+        else if (!demo && device.WindowsBatteryPercent is { } fallbackPct)
+        {
+            BatterySummary.Text = $"Battery: {fallbackPct}% (Windows)";
+            BatterySummary.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            BatterySummary.Text = "";
+            BatterySummary.Visibility = Visibility.Collapsed;
+        }
         var prior = (CategoryPicker.SelectedItem as CategoryChoice)?.Id;
         var categories = new[] { new CategoryChoice("all", "All controls") }.Concat(settings.Select(s => s.Category).Distinct().Select(c => new CategoryChoice(c, Labels.Humanize(c)))).Concat(new[] { new CategoryChoice("windowsEqualizer", "Windows equaliser"), new CategoryChoice("windowsBoost", "Volume boost") }).ToArray();
         CategoryPicker.ItemsSource = categories;
@@ -230,7 +257,7 @@ public partial class MainWindow : Window
         var query = SearchBox.Text.Trim();
         if (Selected.Profile == DeviceCatalog.Zik3 && selected is "all" or "equalizer")
         {
-            var note = new TextBlock { Text = "Zik 3 support is experimental until checked on your headphones. Its saved onboard EQ can be switched on/off; custom onboard bands are not yet supported. Use Windows equaliser for ten-band tuning on this PC.", Foreground = Theme("Muted"), LineHeight = 22, Margin = new(0, 0, 0, 16) };
+            var note = new TextBlock { Text = "Zik 3 RFCOMM controls include Noise Control, ANC during calls, Concert Hall, EQ / Smart Audio Tune, Auto Power-Off, Head Detection, Voice Prompts, Flight Mode, and live ambient noise levels. Use Windows equaliser for ten-band tuning on this PC.", Foreground = Theme("Muted"), LineHeight = 22, Margin = new(0, 0, 0, 16) };
             ControlsPanel.Children.Add(note);
         }
         foreach (var category in settings.Where(s => (selected == "all" || s.Category == selected) && (query.Length == 0 || s.Label.Contains(query, StringComparison.OrdinalIgnoreCase) || Labels.Humanize(s.Category).Contains(query, StringComparison.OrdinalIgnoreCase))).GroupBy(s => s.Category))
@@ -389,7 +416,8 @@ public partial class MainWindow : Window
         try
         {
             var outputs = WindowsAudio.ForHeadphone(WindowsAudio.ReadOutputs(), device);
-            if (outputs.Length == 0) return;
+            if (outputs.Length > 0)
+            {
             var content = new StackPanel();
             var heading = new DockPanel();
             var badge = new TextBlock { Text = "WINDOWS AUDIO", Foreground = Theme("Accent"), FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
@@ -443,6 +471,7 @@ public partial class MainWindow : Window
             };
             LoadOutput();
             AudioPanel.Children.Add(Card(content));
+            }
         }
         catch (Exception ex)
         {
@@ -450,6 +479,14 @@ public partial class MainWindow : Window
             content.Children.Add(new TextBlock { Text = "Windows audio is unavailable", FontWeight = FontWeights.SemiBold });
             content.Children.Add(new TextBlock { Text = ex.Message, Foreground = Theme("Muted"), Margin = new(0, 8, 0, 0) });
             AudioPanel.Children.Add(Card(content));
+        }
+
+        if (!AirPodsProtocol.Supports(device.Profile))
+        {
+            smartPanel ??= CreateHeadphoneSmartPanel(device);
+            smartPanel.SetConnectionState(device.Connected);
+            if (smartPanel.Parent is Panel priorParent) priorParent.Children.Remove(smartPanel);
+            AudioPanel.Children.Add(smartPanel);
         }
     }
 
@@ -471,9 +508,10 @@ public partial class MainWindow : Window
         content.Children.Add(new TextBlock { Text = device.Connected ? "Your listening controls" : "Ready when you connect", FontSize = 21, FontWeight = FontWeights.SemiBold, Margin = new(0, 9, 0, 10) });
         var description = device.Profile.Id switch
         {
-            "solobuds" => "Solo Buds support Windows volume and mute here. They do not have active noise cancellation or transparency. Battery and button preferences are not available in SoundCity yet. The Studio Buds AutoEq profile is for a different model and is not applied to Solo Buds.",
+            "fitbuds" => "UGREEN FitBuds support one-click Bluetooth connection, Windows volume & mute, Hands-Free stereo lock, low-latency keep-alive, live Windows battery status, and ten-band Windows equaliser here. UGREEN FitBuds (WS213) do not expose an open onboard ANC/EQ control protocol over Windows Bluetooth.",
+            "solobuds" => "Beats Solo Buds support one-click Bluetooth connection, Windows volume & mute, Hands-Free stereo lock, low-latency keep-alive, live Windows battery status, and ten-band Windows equaliser here. They do not have active noise cancellation or transparency.",
             "airpodspro1" or "airpodspro2" or "airpodspro3" => "Use driver-free live battery & ear detection, auto-pause/resume, Hands-Free stereo lock, low-latency keep-alive, and case-open popups immediately — or enable SoundCity's built-in Native AirPods Bridge above (Microsoft-signed usbip-win2 + WinUSB, Secure Boot on, no Test Mode) for ANC, Transparency, Adaptive Audio, Conversation Awareness, Personalized Volume, Hearing Assistance, stem settings, exact 1% battery, and AirPods Pro 3 Heart Rate.",
-            _ => $"SoundCity recognizes your {device.Profile.Name}. Windows volume and mute are available for its connected output. Onboard EQ, listening modes and button settings still need exact-model protocol support."
+            _ => $"SoundCity recognizes your {device.Profile.Name}. Windows audio, stereo lock, low-latency keep-alive, and ten-band equaliser are ready above."
         };
         content.Children.Add(new TextBlock { Text = description, Foreground = Theme("Muted"), LineHeight = 23 });
         content.Children.Add(new TextBlock { Text = "Windows equaliser gives you ten-band tuning and local profiles. EQ and volume boost need Equalizer APO setup for this output; both start off.", Foreground = Theme("Muted"), LineHeight = 23, Margin = new(0, 14, 0, 16) });

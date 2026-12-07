@@ -139,6 +139,27 @@ internal static class AirPodsUiChecks
                 "Live AAP session upgrades battery cards to exact 1% hardware telemetry");
         }
         finally { nativePanel.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+
+        var universalPanel = new HeadphoneSmartControlsPanel(DeviceCatalog.FitBuds, initialLowLatency: false);
+        universalPanel.SetConnectionState(connected: true);
+        universalPanel.SetHandsFreeState(new(Available: true, Enabled: true, Message: "Hands-Free enabled"));
+        universalPanel.SetStartWithWindows(isEnabled: false, canToggle: true);
+        universalPanel.Measure(new Size(640, double.PositiveInfinity));
+        universalPanel.Arrange(new Rect(0, 0, 640, universalPanel.DesiredSize.Height));
+        universalPanel.UpdateLayout();
+        var universalText = string.Join(" | ", Descendants(universalPanel).OfType<TextBlock>().Select(t => t.Text));
+        var connectBtn = Descendants(universalPanel).OfType<Button>().Single(b => b.Name == "ConnectAudioButton");
+        var disconnectBtn = Descendants(universalPanel).OfType<Button>().Single(b => b.Name == "DisconnectAudioButton");
+        check(universalText.Contains("FitBuds · Windows controls") && !connectBtn.IsEnabled && disconnectBtn.IsEnabled,
+            "Universal smart controls panel renders brand header and connection button state");
+        bool? requestedHandsFree = null;
+        bool? requestedLowLatency = null;
+        universalPanel.HandsFreeChangeRequested += v => requestedHandsFree = v;
+        universalPanel.LowLatencyChanged += v => requestedLowLatency = v;
+        Descendants(universalPanel).OfType<CheckBox>().Single(c => c.Name == "KeepStereoCheck").IsChecked = true;
+        Descendants(universalPanel).OfType<CheckBox>().Single(c => c.Name == "LowLatencyCheck").IsChecked = true;
+        check(requestedHandsFree == false && requestedLowLatency == true,
+            "Universal smart controls panel toggles Hands-Free stereo lock and low-latency keep-alive");
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)

@@ -81,6 +81,18 @@ internal static class NewDeviceChecks
         var encoded = ParrotBackend.EncodeSetting(noise, "aoc1");
         check(encoded.Path == "/api/audio/noise_control" && encoded.Argument == "aoc&value=1", "Street mode encodes the documented Zik 3 value");
         check(Encoding.ASCII.GetString(ParrotProtocol.Request(encoded.Path, encoded.Argument)[3..]) == "SET /api/audio/noise_control/set?arg=aoc&value=1", "Parrot SET keeps separate protocol arguments intact");
+        var flightSetting = parsed.Single(s => s.Id == "flightMode");
+        var flightEncoded = ParrotBackend.EncodeSetting(flightSetting, "true");
+        check(flightEncoded.Path == "/api/flight_mode" && flightEncoded.Action == "enable", "Flight mode encodes documented Parrot enable verb");
+        check(Encoding.ASCII.GetString(ParrotProtocol.Request(flightEncoded.Path, null, flightEncoded.Action)[3..]) == "SET /api/flight_mode/enable", "Parrot enable action frames SET /path/enable");
+        var ttsSetting = parsed.Single(s => s.Id == "voicePrompts");
+        var ttsEncoded = ParrotBackend.EncodeSetting(ttsSetting, "false");
+        check(ttsEncoded.Path == "/api/software/tts" && ttsEncoded.Action == "disable", "Voice prompts encode documented Parrot disable verb");
+        check(ParrotProtocol.ParseResponse(Frame("<answer path='/api/flight_mode/enable'/>"), "/api/flight_mode", "enable").Name == "answer", "Parrot response parser accepts enable/disable verb acknowledgements");
+        check(parsed.Single(s => s.Id == "autoPowerOff").CurrentText == "15" && parsed.Single(s => s.Id == "ancPhoneMode").CurrentText == "True", "Zik 3 parses auto power-off timer and call ANC mode");
+        check(parsed.Single(s => s.Id == "smartAudioTune").CurrentText == "True" && parsed.Single(s => s.Id == "presetBypass").CurrentText == "False", "Zik 3 parses Smart Audio Tune and preset bypass toggles");
+        check(parsed.Single(s => s.Id == "ambientNoise").CurrentText == "42 dB external · 28 dB internal" && parsed.Single(s => s.Id == "audioSource").CurrentText == "Bluetooth (A2DP)", "Zik 3 parses live ambient noise telemetry and audio source");
+        check(parsed.Single(s => s.Id == "hardwareColor").CurrentText == "black" && parsed.Single(s => s.Id == "deviceModel").CurrentText == "zik3", "Zik 3 parses device hardware color and model info");
         await Throws<ArgumentException>(() => Task.FromResult(ParrotBackend.EncodeSetting(noise, "adaptive")), "Parrot rejects unsupported noise modes");
         check(ParrotBackend.ParseSettings(new Dictionary<string, XElement>()).Count == 0, "Absent Parrot values stay absent");
         responses["/api/audio/noise_control"].Element("audio")!.Element("noise_control")!.SetAttributeValue("type", "new-mode");
@@ -132,7 +144,13 @@ internal static class NewDeviceChecks
             "<system><battery percent='73' state='in_use'/></system>", "<software sip6='3.07'/>",
             "<audio><noise_control type='anc' value='2'/></audio>", "<audio><noise_control enabled='true'/></audio>",
             "<audio><sound_effect enabled='false' room_size='jazz' angle='60'/></audio>", "<audio><equalizer enabled='true'/></audio>",
-            "<system><head_detection enabled='true'/></system>", "<system><auto_connection enabled='false'/></system>"
+            "<system><head_detection enabled='true'/></system>", "<system><auto_connection enabled='false'/></system>",
+            "<audio><noise_control><phone_mode enabled='true'/></noise_control></audio>",
+            "<audio><smart_audio_tune enabled='true'/></audio>", "<audio><preset bypass='false'/></audio>",
+            "<system><auto_power_off value='15'/></system>", "<flight_mode enabled='false'/>",
+            "<software><tts enabled='true'/></software>", "<audio><noise internal='28' external='42'/></audio>",
+            "<audio><source type='a2dp'/></audio>", "<system><color value='black'/></system>",
+            "<system><device_type value='zik3'/></system>"
         };
         return ParrotBackend.ReadPaths.Select((p, i) => (p, xml: XElement.Parse($"<answer path='{p}/get'>{values[i]}</answer>"))).ToDictionary(x => x.p, x => x.xml);
     }

@@ -114,8 +114,181 @@ public partial class MainWindow
             if (latestAapSnapshot is { } aap)
                 UpdateAirPodsAapHeroSummary(device, aap);
         };
-        nativePanel.StatusChanged += message => Status.Text = message;
+        nativePanel.StatusChanged += message => { Status.Text = message; _ = RefreshSidebarBridgeStatusAsync(); };
         return nativePanel;
+    }
+
+    private HeadphoneSmartControlsPanel CreateHeadphoneSmartPanel(Headphone device)
+    {
+        var initial = airPodsPreferences.Read();
+        var panel = new HeadphoneSmartControlsPanel(device.Profile, initialLowLatency: initial.LowLatencyKeepAlive);
+        panel.SetConnectionState(device.Connected);
+
+        panel.ConnectRequested += async () =>
+        {
+            await RunAsync($"Connecting {device.Profile.Name}…", async token =>
+            {
+                var result = await BluetoothAudioControl.ConnectAsync(device, token);
+                panel.SetFeatureStatus(result.Message, isError: !result.Success);
+                Status.Text = result.Message;
+                if (result.Success)
+                {
+                    await Task.Delay(1200, token);
+                    await DiscoverAsync(token);
+                }
+            });
+        };
+
+        panel.DisconnectRequested += async () =>
+        {
+            await RunAsync($"Disconnecting {device.Profile.Name}…", async token =>
+            {
+                lowLatencyKeepAlive.Stop();
+                var result = await BluetoothAudioControl.DisconnectAsync(device, token);
+                panel.SetFeatureStatus(result.Message, isError: !result.Success);
+                Status.Text = result.Message;
+                if (result.Success)
+                {
+                    await Task.Delay(900, token);
+                    await DiscoverAsync(token);
+                }
+            });
+        };
+
+        panel.HandsFreeChangeRequested += async enabled =>
+        {
+            await RunAsync(enabled ? "Enabling Hands-Free telephony…" : "Disabling Hands-Free telephony…", async token =>
+            {
+                var result = await BluetoothAudioControl.SetHandsFreeAsync(device, enabled, token);
+                var updatedState = await Task.Run(() => BluetoothAudioControl.ReadHandsFreeState(device.BluetoothAddress), token);
+                panel.SetHandsFreeState(updatedState);
+                panel.SetFeatureStatus(result.Message, isError: !result.Success);
+                Status.Text = result.Message;
+                if (result.Success)
+                {
+                    await Task.Delay(800, token);
+                    await DiscoverAsync(token);
+                }
+            });
+        };
+
+        panel.LowLatencyChanged += enabled =>
+        {
+            var updated = airPodsPreferences.Read() with { LowLatencyKeepAlive = enabled };
+            try { airPodsPreferences.Save(updated); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { panel.SetFeatureStatus("Could not save preference: " + ex.Message, isError: true); }
+            SyncLowLatencyKeepAlive(device, updated);
+        };
+
+        var exePath = Environment.ProcessPath;
+        var canToggleStartup = !demo && !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath);
+        panel.SetStartWithWindows(canToggleStartup && WindowsStartup.IsEnabled(exePath), canToggle: canToggleStartup);
+        panel.StartWithWindowsChanged += enabled =>
+        {
+            if (!canToggleStartup || string.IsNullOrWhiteSpace(exePath)) return;
+            try
+            {
+                WindowsStartup.SetEnabled(enabled, exePath);
+                panel.SetFeatureStatus(enabled
+                    ? "SoundCity will start minimized in your system tray when you sign in."
+                    : "Removed SoundCity from Windows sign-in startup.");
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                panel.SetStartWithWindows(WindowsStartup.IsEnabled(exePath), canToggle: true);
+                panel.SetFeatureStatus("Could not update Windows startup: " + ex.Message, isError: true);
+            }
+        };
+
+        _ = RefreshSmartHandsFreeStateAsync(device, panel);
+        SyncLowLatencyKeepAlive(device, initial);
+        return panel;
+    }
+
+    private async Task RefreshSmartHandsFreeStateAsync(Headphone device, HeadphoneSmartControlsPanel panel)
+    {
+        try
+        {
+            var state = await Task.Run(() => BluetoothAudioControl.ReadHandsFreeState(device.BluetoothAddress));
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (ReferenceEquals(smartPanel, panel))
+                    panel.SetHandsFreeState(state);
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Keep Hands-Free toggle safely disabled if radio enumeration fails.
+        }
+    }
+
+    private async Task RefreshSidebarBridgeStatusAsync()
+    {
+        try
+        {
+            var info = await Task.Run(AirPodsServiceBridge.QueryStatus);
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (info.Status == AirPodsBridgeStatus.NotInstalled)
+                {
+                    BridgeSidebarCard.Visibility = System.Windows.Visibility.Collapsed;
+                    return;
+                }
+                BridgeSidebarCard.Visibility = System.Windows.Visibility.Visible;
+                switch (info.Status)
+                {
+                    case AirPodsBridgeStatus.Running:
+                        BridgeSidebarTitle.Text = "AIRPODS BRIDGE ACTIVE";
+                        BridgeSidebarTitle.Foreground = Theme("Accent");
+                        BridgeSidebarDot.Fill = Theme("Accent");
+                        BridgeSidebarDetail.Text = "1 ms call timing · non-Apple calls pass through untouched.";
+                        SidebarRestoreBluetoothButton.Visibility = System.Windows.Visibility.Visible;
+                        break;
+                    case AirPodsBridgeStatus.Starting:
+                        BridgeSidebarTitle.Text = "AIRPODS BRIDGE STARTING";
+                        BridgeSidebarTitle.Foreground = Theme("Accent");
+                        BridgeSidebarDot.Fill = Theme("Accent");
+                        BridgeSidebarDetail.Text = "Initializing USB Bluetooth bridge…";
+                        SidebarRestoreBluetoothButton.Visibility = System.Windows.Visibility.Visible;
+                        break;
+                    case AirPodsBridgeStatus.NativeGuard:
+                        BridgeSidebarTitle.Text = "NATIVE BT RESTORED";
+                        BridgeSidebarTitle.Foreground = Theme("Error");
+                        BridgeSidebarDot.Fill = Theme("Error");
+                        BridgeSidebarDetail.Text = "Bridge guard restored native Windows Bluetooth.";
+                        SidebarRestoreBluetoothButton.Visibility = System.Windows.Visibility.Visible;
+                        break;
+                    default:
+                        BridgeSidebarTitle.Text = "AIRPODS BRIDGE STOPPED";
+                        BridgeSidebarTitle.Foreground = Theme("Muted");
+                        BridgeSidebarDot.Fill = Theme("Subtle");
+                        BridgeSidebarDetail.Text = "Native Windows Bluetooth driver is active.";
+                        SidebarRestoreBluetoothButton.Visibility = System.Windows.Visibility.Collapsed;
+                        break;
+                }
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Leave sidebar clean if service status cannot be queried.
+        }
+    }
+
+    private async void SidebarRestoreBluetoothClick(object sender, System.Windows.RoutedEventArgs e)
+    {
+        if (busy || demo) return;
+        await RunAsync("Restoring native Windows Bluetooth driver…", async token =>
+        {
+            var result = await AirPodsServiceBridge.RunElevatedCommandAsync("--uninstall", "Restore native Windows Bluetooth", token);
+            Status.Text = result.Message;
+            if (!result.Success) Status.Foreground = Theme("Error");
+            await RefreshSidebarBridgeStatusAsync();
+            if (result.Success)
+            {
+                await Task.Delay(1200, token);
+                await DiscoverAsync(token);
+            }
+        });
     }
 
     private void UpdateAirPodsAapHeroSummary(Headphone device, AirPodsAapSnapshot aap)
@@ -176,19 +349,31 @@ public partial class MainWindow
             if (stereo is null)
             {
                 lowLatencyKeepAlive.Stop();
-                airPodsPanel?.SetFeatureStatus("Low-latency keep-alive will start once the stereo AirPods output is active.");
+                var waitMessage = $"Low-latency keep-alive will start once the stereo {device.Profile.Name} output is active.";
+                airPodsPanel?.SetFeatureStatus(waitMessage);
+                smartPanel?.SetFeatureStatus(waitMessage);
                 return;
             }
 
             if (lowLatencyKeepAlive.Start(stereo.Id))
-                airPodsPanel?.SetFeatureStatus("Low-latency keep-alive is active on your AirPods stereo output.");
+            {
+                var okMessage = $"Low-latency keep-alive is active on your {device.Profile.Name} stereo output.";
+                airPodsPanel?.SetFeatureStatus(okMessage);
+                smartPanel?.SetFeatureStatus(okMessage);
+            }
             else
-                airPodsPanel?.SetFeatureStatus("Could not start low-latency keep-alive on this audio output.", isError: true);
+            {
+                const string failMessage = "Could not start low-latency keep-alive on this audio output.";
+                airPodsPanel?.SetFeatureStatus(failMessage, isError: true);
+                smartPanel?.SetFeatureStatus(failMessage, isError: true);
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             lowLatencyKeepAlive.Stop();
-            airPodsPanel?.SetFeatureStatus("Low-latency keep-alive unavailable: " + ex.Message, isError: true);
+            var errMessage = "Low-latency keep-alive unavailable: " + ex.Message;
+            airPodsPanel?.SetFeatureStatus(errMessage, isError: true);
+            smartPanel?.SetFeatureStatus(errMessage, isError: true);
         }
     }
 

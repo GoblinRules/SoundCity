@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.ServiceProcess;
 using Microsoft.Win32;
@@ -80,6 +81,7 @@ internal sealed class SoundCityAirPodsWindowsService : ServiceBase
     protected override void OnStart(string[] args)
     {
         Log.Info("service", $"start SoundCityAirPodsService {typeof(SoundCityAirPodsWindowsService).Assembly.GetName().Version}");
+        Timing.BeginPeriod();
         _engine = new Engine();
         _engine.Start();
     }
@@ -89,12 +91,47 @@ internal sealed class SoundCityAirPodsWindowsService : ServiceBase
         Log.Info("service", "stop");
         RequestAdditionalTime(30000);
         _engine?.Stop(restoreNative: !Engine.KeepAdapterOnStop);
+        Timing.EndPeriod();
     }
 
     protected override void OnShutdown()
     {
         Log.Info("service", "shutdown");
         _engine?.Stop(restoreNative: false);
+        Timing.EndPeriod();
+    }
+}
+
+internal static partial class Timing
+{
+    private static int _active;
+
+    [LibraryImport("winmm.dll")]
+    private static partial uint timeBeginPeriod(uint period);
+
+    [LibraryImport("winmm.dll")]
+    private static partial uint timeEndPeriod(uint period);
+
+    public static void BeginPeriod()
+    {
+        if (Interlocked.Exchange(ref _active, 1) != 0)
+        {
+            return;
+        }
+        uint result = timeBeginPeriod(1);
+        if (result != 0)
+        {
+            Interlocked.Exchange(ref _active, 0);
+            Log.Warn("service", $"timeBeginPeriod(1) returned {result}");
+        }
+    }
+
+    public static void EndPeriod()
+    {
+        if (Interlocked.Exchange(ref _active, 0) != 0)
+        {
+            _ = timeEndPeriod(1);
+        }
     }
 }
 
@@ -128,7 +165,7 @@ internal static class ServiceSetup
             Directory.CreateDirectory(tempDir);
             using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) })
             {
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("SoundCity/0.2");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("SoundCity/0.3");
                 using var stream = http.GetStreamAsync(UsbipUrl).GetAwaiter().GetResult();
                 using var file = File.Create(installerPath);
                 stream.CopyTo(file);

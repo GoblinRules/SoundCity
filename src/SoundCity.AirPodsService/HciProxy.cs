@@ -70,8 +70,10 @@ internal sealed partial class HciProxy
     /// </summary>
     public event Action<string>? ControllerTrouble;
 
-    // Open SCO/eSCO (call audio) links: handle -> device address.
+    // Open SCO/eSCO (call audio) links: handle -> device address, plus which handles belong to Apple AirPods/Beats.
     private readonly Dictionary<int, ulong> _scoLinks = [];
+    private readonly HashSet<int> _appleScoHandles = [];
+    private volatile bool _appleCallAudioActive;
 
     private const long MicSettleMs = 500;
     // A STOP right after a START is ignored: sent again this often while the AirPods still report the mic on.
@@ -111,6 +113,9 @@ internal sealed partial class HciProxy
             }
         }
     }
+
+    /// <summary>True only when at least one active SCO/eSCO call-audio link belongs to an Apple AirPods/Beats device.</summary>
+    public bool IsAppleCallAudioActive => _appleCallAudioActive;
 
     /// <summary>The controller's Bluetooth company ID from its last Read_Local_Version answer; null before one.</summary>
     public ushort? Manufacturer
@@ -940,7 +945,13 @@ internal sealed partial class HciProxy
                     if (e[2] == 0)
                     {
                         _scoLinks[handle] = address;
-                        Log.Info("hci", $"call audio link 0x{handle:X3} up");
+                        bool isApple = acl?.Aap is not null || BluetoothRegistry.IsAirPodsDevice(address);
+                        if (isApple)
+                        {
+                            _appleScoHandles.Add(handle);
+                        }
+                        _appleCallAudioActive = _appleScoHandles.Count > 0;
+                        Log.Info("hci", $"call audio link 0x{handle:X3} up ({address:X12}, apple={isApple})");
                         CallAudioStarted?.Invoke();
                         if (acl is not null)
                         {
@@ -975,6 +986,8 @@ internal sealed partial class HciProxy
                     int handle = BinaryPrimitives.ReadUInt16LittleEndian(e.AsSpan(3)) & 0x0FFF;
                     if (_scoLinks.Remove(handle, out ulong scoAddress))
                     {
+                        _appleScoHandles.Remove(handle);
+                        _appleCallAudioActive = _appleScoHandles.Count > 0;
                         Log.Info("hci", $"call audio link 0x{handle:X3} closed, reason 0x{e[5]:X2}");
                         if (FindLinkLocked(scoAddress) is { } acl && !HasScoLocked(scoAddress))
                         {
@@ -1112,6 +1125,8 @@ internal sealed partial class HciProxy
     private void ResetLocked(string why, bool dropQueued = false)
     {
         _scoLinks.Clear();
+        _appleScoHandles.Clear();
+        _appleCallAudioActive = false;
         foreach (Link link in _links.Values)
         {
             EndChannelLocked(link, Protocol.ErrorNotConnected);
